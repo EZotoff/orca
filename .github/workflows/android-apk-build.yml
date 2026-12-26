@@ -1,7 +1,7 @@
 name: Android APK Build
 
-# Fork-owned debug-APK gate: mirrors the prebuild + gradle steps of the repo's own
-# mobile-android-release.yml, minus Play signing and release inputs.
+# Fork-owned sideload release APK gate: mirrors the prebuild + gradle steps of the repo's own
+# mobile-android-release.yml, signed with the fork key when secrets exist and the debug key otherwise.
 on:
   workflow_dispatch:
   pull_request:
@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 jobs:
-  apk-debug:
+  apk-release:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -50,15 +50,44 @@ jobs:
       - name: Expo prebuild
         run: npx expo prebuild --platform android --no-install
 
-      # Expo's default 512 MiB metaspace was exhausted during native compilation.
-      - name: Gradle assembleDebug
+      # The only step that reads signing secrets. Without them the release APK keeps the debug key,
+      # so upstream-style pull requests without secrets still compile.
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          cd android && ./gradlew assembleDebug --parallel --build-cache \
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "Release signing secrets are not configured; the release APK keeps the debug signing key."
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/fork-release.keystore"
+          {
+            echo "ORCA_ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/fork-release.keystore"
+            echo "ORCA_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ORCA_ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ORCA_ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+            echo "ORCA_ANDROID_REQUIRE_RELEASE_SIGNING=true"
+          } >> "$GITHUB_ENV"
+          echo "Release signing configured from repository secrets."
+
+      # Expo's default 512 MiB metaspace was exhausted during native compilation.
+      - name: Gradle assembleRelease
+        run: |
+          cd android && ./gradlew assembleRelease --parallel --build-cache \
             -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
-      - name: Upload debug APK artifact
+      - name: Remove release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fork-release.keystore"
+
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: orca-mobile-debug-apk
-          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          name: orca-mobile-release-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
