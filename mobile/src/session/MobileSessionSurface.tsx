@@ -7,6 +7,7 @@ import {
   MobileSessionContentRow,
   type MobileSessionContentRowController
 } from './MobileSessionContentRow'
+import { MobileQuotaStrip } from '../quota/MobileQuotaStrip'
 import { MobileSessionHeader, type MobileSessionHeaderController } from './MobileSessionHeader'
 import { MobileSessionSheets, type MobileSessionSheetsController } from './MobileSessionSheets'
 import {
@@ -138,6 +139,7 @@ export function MobileSessionSurface({
             sidebar={sidebar}
             connectionIssue={connectionIssue}
           />
+          <MobileQuotaStrip />
           <MobileWorkerAutoCloseStrip controller={controller} />
           {/* A chat's item chips and `item:<n>` links open the item's page in the bot panel. */}
           <BotItemOpenContext.Provider value={openItem}>

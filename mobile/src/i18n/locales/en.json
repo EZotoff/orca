@@ -10683,5 +10683,15 @@
       "spam": "Comment by {{author}} marked as spam",
       "hidden": "Hidden comment by {{author}}"
     }
+  },
+  "quotaStrip": {
+    "degraded": "stale",
+    "providerA11y": "{{name}} quota: {{windows}}",
+    "settingsTitle": "Quota strip",
+    "settingsFooter": "Shows LLM provider quota usage above chat. Leave the endpoint empty to hide it.",
+    "endpointRow": "Endpoint URL",
+    "notSet": "Not set",
+    "endpointSheetTitle": "Quota endpoint URL",
+    "endpointSheetMessage": "Fetches /api/quotas from this base URL. Leave empty to hide the strip."
   }
 }

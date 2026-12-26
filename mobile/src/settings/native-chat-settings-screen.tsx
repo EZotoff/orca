@@ -5,8 +5,10 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { ListRow } from '../components/list/ListGroup'
 import { MobileSegmentedControl } from '../components/controls/MobileSegmentedControl'
 import { PickerModal, type PickerOption } from '../components/sheets/PickerModal'
+import { TextInputModal } from '../components/sheets/TextInputModal'
 import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { quotaEndpointBaseUrlPreference } from '../quota/quota-endpoint-preference'
 import {
   resetNativeChatTextSettings,
   updateNativeChatTextSettings,
@@ -51,6 +53,8 @@ export default function NativeChatSettingsScreen({ onBack }: { onBack?: () => vo
   const { settings, stored } = useNativeChatTextSettingsSnapshot()
   const [fontPickerOpen, setFontPickerOpen] = useState(false)
   const [draggedSize, setDraggedSize] = useState<number | null>(null)
+  const [quotaEndpointSheetOpen, setQuotaEndpointSheetOpen] = useState(false)
+  const quotaEndpointUrl = quotaEndpointBaseUrlPreference.useValue()
   const size = draggedSize ?? settings.size
   const fonts = fontOptions(t)
 
@@ -61,14 +65,33 @@ export default function NativeChatSettingsScreen({ onBack }: { onBack?: () => vo
         title={t('settings.menuItems.chat', 'Chat')}
         onBack={onBack ?? (() => router.back())}
         overlays={
-          <PickerModal<NativeChatFont>
-            visible={fontPickerOpen}
-            title={t('settings.nativeChatText.fontPickerTitle', 'Chat font')}
-            options={fonts}
-            selected={settings.font}
-            onSelect={(font) => void updateNativeChatTextSettings({ font })}
-            onClose={() => setFontPickerOpen(false)}
-          />
+          <>
+            <PickerModal<NativeChatFont>
+              visible={fontPickerOpen}
+              title={t('settings.nativeChatText.fontPickerTitle', 'Chat font')}
+              options={fonts}
+              selected={settings.font}
+              onSelect={(font) => void updateNativeChatTextSettings({ font })}
+              onClose={() => setFontPickerOpen(false)}
+            />
+            <TextInputModal
+              visible={quotaEndpointSheetOpen}
+              title={t('quotaStrip.endpointSheetTitle', 'Quota endpoint URL')}
+              message={t(
+                'quotaStrip.endpointSheetMessage',
+                'Fetches /api/quotas from this base URL. Leave empty to hide the strip.'
+              )}
+              defaultValue={quotaEndpointUrl}
+              allowEmpty
+              keyboardType="url"
+              submitLabel={t('common.save', 'Save')}
+              onSubmit={(value) => {
+                quotaEndpointBaseUrlPreference.setValue(value)
+                setQuotaEndpointSheetOpen(false)
+              }}
+              onCancel={() => setQuotaEndpointSheetOpen(false)}
+            />
+          </>
         }
       >
         <SettingsSection
@@ -112,6 +135,21 @@ export default function NativeChatSettingsScreen({ onBack }: { onBack?: () => vo
               testIDPrefix="chat-text-spacing-"
             />
           </StackedRow>
+        </SettingsSection>
+
+        <SettingsSection
+          title={t('quotaStrip.settingsTitle', 'Quota strip')}
+          footer={t(
+            'quotaStrip.settingsFooter',
+            'Shows LLM provider quota usage above chat. Leave the endpoint empty to hide it.'
+          )}
+        >
+          <ListRow
+            title={t('quotaStrip.endpointRow', 'Endpoint URL')}
+            value={quotaEndpointUrl === '' ? t('quotaStrip.notSet', 'Not set') : quotaEndpointUrl}
+            onPress={() => setQuotaEndpointSheetOpen(true)}
+            testID="quota-endpoint-url"
+          />
         </SettingsSection>
 
         {stored ? (
