@@ -13,10 +13,30 @@ export function decodePairingUrl(url: string): PairingOffer | null {
     if (!code) {
       return null
     }
-    return decodePairingBase64(code)
+    return unwrapNestedOffer(decodePairingBase64(code))
   } catch {
     return null
   }
+}
+
+// Some hosts wrap a full pairing URL as the offer's endpoint (host-registry placeholders);
+// unwrap one level so the dial sees the real ws(s) endpoint.
+function unwrapNestedOffer(offer: PairingOffer): PairingOffer {
+  if (!/^orca:\/\/pair\?/i.test(offer.endpoint)) {
+    return offer
+  }
+  try {
+    const code = extractPairingCodeFromUrl(offer.endpoint)
+    return code ? decodePairingBase64(code) : offer
+  } catch {
+    return offer
+  }
+}
+
+/** Scheme of an endpoint ('' when none), so pairing failures can name it instead of OkHttp doing so. */
+export function endpointScheme(endpoint: string): string {
+  const colon = endpoint.indexOf(':')
+  return colon === -1 ? '' : endpoint.slice(0, colon)
 }
 
 // Share custom-scheme extraction across camera, paste and external deep-link pairing.

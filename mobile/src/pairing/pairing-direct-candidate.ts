@@ -1,4 +1,5 @@
 import { isLoopbackEndpoint } from '../../../src/shared/network/loopback-address'
+import { endpointScheme } from './pairing'
 import type { PairingOffer } from '../../../src/shared/remote-runtime/pairing/mobile-relay-pairing-offer'
 import type { ConnectOptions, connect } from '../transport/rpc/direct-rpc-connect'
 import { isUnreachableFromPhone } from '../transport/connection/undialable-direct-endpoint'
@@ -30,6 +31,11 @@ export function planDirectPairingCandidate(args: {
     return { path: 'direct', client }
   }
   if (!args.relayOffer || !isUnreachableFromPhone(offer.endpoint)) {
+    // A non-ws(s)/http(s) endpoint would otherwise surface as an opaque OkHttp scheme error mid-dial.
+    const scheme = endpointScheme(offer.endpoint)
+    if (!/^(wss|ws|https|http)$/i.test(scheme)) {
+      throw new Error(`pairing offer endpoint uses unsupported scheme '${scheme || 'none'}'`)
+    }
     return { candidates: [candidate()], lastResort: null }
   }
   return { candidates: [], lastResort: isLoopbackEndpoint(offer.endpoint) ? candidate : null }
