@@ -1,22 +1,19 @@
 import { memo } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import { Gauge } from 'lucide-react-native'
-import Svg, {
-  ClipPath,
-  Defs,
-  G,
-  LinearGradient,
-  Path,
-  Rect,
-  Stop,
-  Text as SvgText
-} from 'react-native-svg'
-import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { radii, spacing, type } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 import { useMobileColorScheme, useMobileColors } from '../theme/use-mobile-color-scheme'
 import { quotaEndpointBaseUrlPreference } from './quota-endpoint-preference'
+import {
+  FUEL_CELL_W,
+  FUEL_RAIL_W,
+  FUEL_SEAM,
+  FUEL_SIZE,
+  RUNE_FONT_SIZE,
+  fuelPalette
+} from './quota-fuel-style'
 import {
   QUOTA_WINDOW_DURATION_MS,
   exhaustedCountdownParts,
@@ -27,30 +24,7 @@ import {
   type QuotaProviderData,
   type QuotaWindowState
 } from './quota-model'
-import {
-  ARROW_H,
-  ARROW_W,
-  FUEL_CELL_W,
-  FUEL_RAIL_W,
-  FUEL_SEAM,
-  FUEL_SIZE,
-  RUNE_FONT_SIZE,
-  TEXT_OFFSET_X,
-  fuelPalette,
-  monoblockCellPath,
-  type FuelPalette
-} from './quota-fuel-style'
 import { useQuotaProviders } from './use-quota-providers'
-
-function statusWord(provider: QuotaProviderData, t: Translate): string {
-  if (provider.status === 'unconfigured') {
-    return t('quotaStrip.statusUnconfigured', 'unconfigured')
-  }
-  if (provider.status === 'error') {
-    return t('quotaStrip.statusUnavailable', 'unavailable')
-  }
-  return t('quotaStrip.statusNoData', 'no data')
-}
 
 /** Under the chat top bar on every session screen: one fuel monoblock per provider, codes badge up front. */
 export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
@@ -60,7 +34,6 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
   const view = quotaStripView(baseUrl, status)
-  console.log('[quota] strip view:', view.kind)
   // No endpoint or no data yet: render nothing; a failed first fetch renders the unreachable chip.
   if (view.kind === 'hidden') {
     return null
@@ -104,7 +77,6 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
         {snapshot.providers.map((provider, index) => (
           <QuotaProviderFuel
             key={`${provider.providerId}:${index}`}
-            blockId={`${provider.providerId}:${index}`}
             provider={provider}
             nowMs={status.fetchedAtMs}
           />
@@ -121,18 +93,9 @@ function formatFailureTime(atMs: number): string {
   return `${hours}:${minutes}`
 }
 
-function QuotaProviderFuel({
-  blockId,
-  provider,
-  nowMs
-}: {
-  blockId: string
-  provider: QuotaProviderData
-  nowMs: number
-}) {
+function QuotaProviderFuel({ provider, nowMs }: { provider: QuotaProviderData; nowMs: number }) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
-  const palette = fuelPalette(useMobileColorScheme())
   const states = quotaWindowStates(provider.windows)
   const usable = provider.status === 'ok' && states.length > 0
   const symbol = provider.symbol === '' ? provider.name.slice(0, 2).toUpperCase() : provider.symbol
@@ -148,18 +111,23 @@ function QuotaProviderFuel({
       })}
       style={styles.provider}
     >
-      <View style={styles.identity}>
-        <View style={styles.symbolBox}>
-          <Text numberOfLines={1} style={styles.symbolText}>
-            {symbol}
-          </Text>
-        </View>
-        <Svg width={ARROW_W} height={ARROW_H} viewBox="0 0 6 7.5" style={styles.arrow}>
-          <Path d="M0 0.3 L6 3.75 L0 7.2 Q2.0 3.75 0 0.3 Z" fill={palette.clock} />
-        </Svg>
+      <View style={styles.symbolBox}>
+        <Text numberOfLines={1} style={styles.symbolText}>
+          {symbol}
+        </Text>
       </View>
       {usable ? (
-        <QuotaFuelMonoblock blockId={blockId} states={states} nowMs={nowMs} palette={palette} />
+        <View style={styles.monoblock}>
+          {states.map((window, index) => (
+            <QuotaFuelChamber
+              key={`${window.id}:${index}`}
+              window={window}
+              index={index}
+              count={states.length}
+              nowMs={nowMs}
+            />
+          ))}
+        </View>
       ) : (
         <Text numberOfLines={1} style={styles.statusWord}>
           {statusWord(provider, t)}
@@ -169,67 +137,36 @@ function QuotaProviderFuel({
   )
 }
 
-function QuotaFuelMonoblock({
-  blockId,
-  states,
-  nowMs,
-  palette
-}: {
-  blockId: string
-  states: QuotaWindowState[]
-  nowMs: number
-  palette: FuelPalette
-}) {
-  const totalW = +(states.length * FUEL_CELL_W + (states.length - 1) * FUEL_SEAM).toFixed(2)
-  const gradientId = `quotaOkGrad-${blockId}`
-  return (
-    <Svg width={totalW} height={FUEL_SIZE} viewBox={`0 0 ${totalW} ${FUEL_SIZE}`}>
-      <Defs>
-        <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={palette.okTop} />
-          <Stop offset="0.55" stopColor={palette.okMid} />
-          <Stop offset="1" stopColor={palette.okBot} />
-        </LinearGradient>
-      </Defs>
-      {states.map((window, index) => (
-        <QuotaFuelChamber
-          key={`${window.id}:${index}`}
-          blockId={blockId}
-          gradientId={gradientId}
-          window={window}
-          index={index}
-          count={states.length}
-          nowMs={nowMs}
-          palette={palette}
-        />
-      ))}
-    </Svg>
-  )
+function statusWord(
+  provider: QuotaProviderData,
+  t: ReturnType<typeof useMobileTranslation>
+): string {
+  if (provider.status === 'unconfigured') {
+    return t('quotaStrip.statusUnconfigured', 'unconfigured')
+  }
+  if (provider.status === 'error') {
+    return t('quotaStrip.statusUnavailable', 'unavailable')
+  }
+  return t('quotaStrip.statusNoData', 'no data')
 }
 
 function QuotaFuelChamber({
-  blockId,
-  gradientId,
   window: w,
   index,
   count,
-  nowMs,
-  palette
+  nowMs
 }: {
-  blockId: string
-  gradientId: string
   window: QuotaWindowState
   index: number
   count: number
   nowMs: number
-  palette: FuelPalette
 }) {
-  const x = +(index * (FUEL_CELL_W + FUEL_SEAM)).toFixed(2)
-  const path = monoblockCellPath(x, FUEL_CELL_W, FUEL_SIZE, index === 0, index === count - 1)
+  const scheme = useMobileColorScheme()
+  const palette = fuelPalette(scheme)
+  const styles = useThemedStyles(stylesSheet)
   const level = quotaLevelFor(w.usedPercent)
   const isEmpty = level === 'locked'
   const remFuel = Math.max(0, 100 - Math.min(100, w.usedPercent))
-  const fuelH = isEmpty ? 0 : Math.max(1.4, (remFuel / 100) * FUEL_SIZE)
   const duration = QUOTA_WINDOW_DURATION_MS[w.id]
   const remaining =
     w.resetsAt !== null && duration !== undefined
@@ -238,125 +175,87 @@ function QuotaFuelChamber({
   const elapsed = remaining === null ? null : 1 - remaining
   const railH = elapsed === null || elapsed <= 0 ? 0 : Math.max(1, elapsed * FUEL_SIZE)
   const countdown = isEmpty ? exhaustedCountdownParts(w.resetsAt, nowMs) : null
-  const fillX = +(x + FUEL_RAIL_W * 0.65).toFixed(2)
-  const fillW = Math.max(1, FUEL_CELL_W - FUEL_RAIL_W * 0.65)
-  const fillY = +(FUEL_SIZE - fuelH).toFixed(2)
-  const textX = +(x + FUEL_CELL_W / 2 + TEXT_OFFSET_X).toFixed(2)
-  const clipId = `fuelClip-${blockId}-${w.id}-${index}`
-  const numFontSize = countdown
-    ? Math.max(4.6, +(FUEL_CELL_W * (countdown.value.length > 1 ? 0.66 : 0.8)).toFixed(1))
-    : RUNE_FONT_SIZE
-  const unitFontSize = Math.max(3.8, +(numFontSize * 0.82).toFixed(1))
-  const dy = +(numFontSize * 0.52).toFixed(2)
   const labelColor = isEmpty ? palette.emptyText : palette.labelInk
-  const fillColor = w.suppressed
-    ? palette.suppressed
-    : level === 'ok'
-      ? `url(#${gradientId})`
-      : level === 'warn'
-        ? palette.warn
-        : palette.danger
-  const meniscusColor = w.suppressed
-    ? palette.suppressed
-    : level === 'ok'
-      ? palette.okBright
-      : level === 'warn'
-        ? palette.warnBright
-        : palette.dangerBright
-  const meniscusOpacity = level === 'ok' ? 0.82 : level === 'warn' ? 0.85 : 0.88
-  // Baseline offsets stand in for dominantBaseline="central", which react-native-svg lacks on Android.
-  const runeY = +(FUEL_SIZE / 2 + RUNE_FONT_SIZE * 0.34).toFixed(2)
-  const valueY = +(FUEL_SIZE / 2 - dy + numFontSize * 0.34).toFixed(2)
-  const unitY = +(FUEL_SIZE / 2 + dy + unitFontSize * 0.34).toFixed(2)
+  const roundLeft = index === 0
+  const roundRight = index === count - 1
 
   return (
-    <G opacity={w.suppressed ? 0.22 : 1}>
-      <Defs>
-        <ClipPath id={clipId}>
-          <Path d={path} />
-        </ClipPath>
-      </Defs>
-      <Path
-        d={path}
-        fill={isEmpty ? palette.emptyBg : palette.track}
-        stroke={isEmpty ? palette.emptyBorder : 'none'}
-        strokeWidth={isEmpty ? 0.65 : 0}
-      />
+    <View
+      style={[
+        styles.chamber,
+        roundLeft && styles.chamberRoundLeft,
+        roundRight && styles.chamberRoundRight,
+        { width: FUEL_CELL_W, opacity: w.suppressed ? 0.22 : 1 },
+        isEmpty && {
+          backgroundColor: palette.emptyBg,
+          borderWidth: 0.65,
+          borderColor: palette.emptyBorder
+        }
+      ]}
+    >
       {!isEmpty ? (
-        <G clipPath={`url(#${clipId})`}>
-          <Rect x={fillX} y={fillY} width={fillW} height={fuelH} fill={fillColor} />
-          <Rect
-            x={fillX}
-            y={fillY}
-            width={fillW}
-            height={0.75}
-            fill={meniscusColor}
-            fillOpacity={meniscusOpacity}
+        <View
+          style={[
+            styles.fill,
+            {
+              height: `${remFuel}%`,
+              backgroundColor:
+                level === 'warn'
+                  ? palette.warn
+                  : level === 'danger'
+                    ? palette.danger
+                    : palette.okBot
+            }
+          ]}
+        >
+          <View
+            style={[
+              styles.meniscus,
+              {
+                backgroundColor:
+                  level === 'warn'
+                    ? palette.warnBright
+                    : level === 'danger'
+                      ? palette.dangerBright
+                      : palette.okBright
+              }
+            ]}
           />
-        </G>
+        </View>
       ) : null}
-      {railH > 0 ? (
-        <>
-          {/* Stands in for the dash rail glow filter, which react-native-svg lacks. */}
-          <Rect
-            x={x}
-            y={0}
-            width={1.6}
-            height={railH}
-            rx={0.8}
-            fill={palette.clock}
-            opacity={0.28}
-          />
-          <Rect
-            x={+(x + 0.05).toFixed(2)}
-            y={0}
-            width={FUEL_RAIL_W}
-            height={railH}
-            rx={FUEL_RAIL_W / 2}
-            fill={palette.clock}
-          />
-        </>
-      ) : null}
+      {railH > 0 ? <View style={[styles.rail, { height: railH }]} /> : null}
       {countdown ? (
         <>
-          <SvgText
-            x={textX}
-            y={valueY}
-            fontSize={numFontSize}
-            fontWeight="800"
-            fontFamily={type.code.fontFamily}
-            textAnchor="middle"
-            fill={labelColor}
+          <Text
+            style={[
+              styles.countValue,
+              { color: labelColor, fontSize: countFontSize(countdown.value) }
+            ]}
           >
             {countdown.value}
-          </SvgText>
-          <SvgText
-            x={textX}
-            y={unitY}
-            fontSize={unitFontSize}
-            fontWeight="800"
-            fontFamily={type.code.fontFamily}
-            textAnchor="middle"
-            fill={labelColor}
+          </Text>
+          <Text
+            style={[
+              styles.countUnit,
+              { color: labelColor, fontSize: countUnitSize(countdown.value) }
+            ]}
           >
             {countdown.unit}
-          </SvgText>
+          </Text>
         </>
       ) : (
-        <SvgText
-          x={textX}
-          y={runeY}
-          fontSize={RUNE_FONT_SIZE}
-          fontWeight="800"
-          fontFamily={type.code.fontFamily}
-          textAnchor="middle"
-          fill={labelColor}
-        >
-          {windowRune(w)}
-        </SvgText>
+        <Text style={[styles.rune, { color: labelColor }]}>{windowRune(w)}</Text>
       )}
-    </G>
+    </View>
   )
+}
+
+function countFontSize(value: string): number {
+  return Math.max(4.6, +(FUEL_CELL_W * (value.length > 1 ? 0.66 : 0.8)).toFixed(1))
+}
+
+function countUnitSize(value: string): number {
+  return Math.max(3.8, +(countFontSize(value) * 0.82).toFixed(1))
 }
 
 const stylesSheet = themedStyleSheet((colors) => ({
@@ -379,8 +278,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
   chipText: { ...type.badge, color: colors.statusAmberText },
   chipDetail: { ...type.badge, color: colors.textMuted, flexShrink: 1 },
   row: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: 'center' },
-  provider: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  provider: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   symbolBox: {
     width: FUEL_SIZE * 1.06,
     height: FUEL_SIZE,
@@ -398,11 +296,57 @@ const stylesSheet = themedStyleSheet((colors) => ({
     letterSpacing: 0.4,
     lineHeight: 11
   },
-  arrow: { marginLeft: 1.2 },
   statusWord: {
     color: colors.textMuted,
     fontFamily: type.code.fontFamily,
     fontSize: 12,
     lineHeight: 14
+  },
+  monoblock: { flexDirection: 'row', alignItems: 'flex-end', gap: FUEL_SEAM },
+  chamber: {
+    height: FUEL_SIZE,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+    backgroundColor: colors.translucentFill
+  },
+  chamberRoundLeft: { borderBottomLeftRadius: 2.5 },
+  chamberRoundRight: { borderBottomRightRadius: 2.5 },
+  fill: { position: 'absolute', left: FUEL_RAIL_W * 0.65, right: FUEL_RAIL_W * 0.65, bottom: 0 },
+  meniscus: { position: 'absolute', top: 0, left: 0, right: 0, height: 0.75 },
+  rail: {
+    position: 'absolute',
+    left: 0.5,
+    top: 0,
+    width: FUEL_RAIL_W,
+    borderRadius: FUEL_RAIL_W / 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)'
+  },
+  rune: {
+    position: 'absolute',
+    top: 0,
+    width: '100%',
+    textAlign: 'center',
+    fontSize: RUNE_FONT_SIZE,
+    lineHeight: FUEL_SIZE,
+    fontWeight: '800',
+    fontFamily: type.code.fontFamily
+  },
+  countValue: {
+    position: 'absolute',
+    top: 0,
+    width: '100%',
+    textAlign: 'center',
+    lineHeight: FUEL_SIZE / 2,
+    fontWeight: '800',
+    fontFamily: type.code.fontFamily
+  },
+  countUnit: {
+    position: 'absolute',
+    bottom: 0,
+    width: '100%',
+    textAlign: 'center',
+    lineHeight: FUEL_SIZE / 2,
+    fontWeight: '800',
+    fontFamily: type.code.fontFamily
   }
 }))
