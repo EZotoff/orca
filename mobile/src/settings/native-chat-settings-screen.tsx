@@ -9,6 +9,7 @@ import { TextInputModal } from '../components/sheets/TextInputModal'
 import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { quotaEndpointBaseUrlPreference } from '../quota/quota-endpoint-preference'
+import { useQuotaProviders } from '../quota/use-quota-providers'
 import {
   resetNativeChatTextSettings,
   updateNativeChatTextSettings,
@@ -55,6 +56,24 @@ export default function NativeChatSettingsScreen({ onBack }: { onBack?: () => vo
   const [draggedSize, setDraggedSize] = useState<number | null>(null)
   const [quotaEndpointSheetOpen, setQuotaEndpointSheetOpen] = useState(false)
   const quotaEndpointUrl = quotaEndpointBaseUrlPreference.useValue()
+  const quotaStatus = useQuotaProviders(quotaEndpointUrl)
+  // Visible in Settings so the strip's fetch state never depends on the chat layout or logcat.
+  const quotaStatusSubtitle =
+    quotaEndpointUrl === ''
+      ? undefined
+      : quotaStatus.snapshot !== null
+        ? quotaStatus.degraded
+          ? t('quotaStrip.statusStale', 'Stale · {{reason}}', {
+              reason: quotaStatus.failure?.reason ?? ''
+            })
+          : t('quotaStrip.statusOk', 'OK · {{count}} providers', {
+              count: quotaStatus.snapshot.providers.length
+            })
+        : quotaStatus.failure !== null
+          ? t('quotaStrip.statusUnreachable', 'Unreachable · {{reason}}', {
+              reason: quotaStatus.failure.reason
+            })
+          : t('quotaStrip.statusConnecting', 'Connecting…')
   const size = draggedSize ?? settings.size
   const fonts = fontOptions(t)
 
@@ -146,6 +165,7 @@ export default function NativeChatSettingsScreen({ onBack }: { onBack?: () => vo
         >
           <ListRow
             title={t('quotaStrip.endpointRow', 'Endpoint URL')}
+            subtitle={quotaStatusSubtitle}
             value={quotaEndpointUrl === '' ? t('quotaStrip.notSet', 'Not set') : quotaEndpointUrl}
             onPress={() => setQuotaEndpointSheetOpen(true)}
             testID="quota-endpoint-url"

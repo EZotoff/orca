@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Animated as ScrollAnimated, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { MobileQuotaStrip } from '../../quota/MobileQuotaStrip'
 import type { ExecutionHostId } from '../../../../src/shared/execution-host/execution-host'
 import {
   BOT_ITEM_NO_FILTER,
@@ -322,6 +323,7 @@ export function MobileBotPanel(props: {
         onSettings={() => showSettings(undefined)}
         dividerOpacity={scrollDivider.dividerOpacity}
       />
+      <MobileQuotaStrip />
       <View style={styles.inset}>
         {body}
         {tab === 'items' && selectedItems.length > 0 ? (
