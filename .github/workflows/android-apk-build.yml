@@ -1,0 +1,64 @@
+name: Android APK Build
+
+# Fork-owned debug-APK gate: mirrors the prebuild + gradle steps of the repo's own
+# mobile-android-release.yml, minus Play signing and release inputs.
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  apk-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # upload-artifact publishes through the Actions API.
+      actions: write
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      # On pull_request this is the merge ref; on workflow_dispatch, the dispatched branch.
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Install mobile dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Expo prebuild
+        run: npx expo prebuild --platform android --no-install
+
+      # Expo's default 512 MiB metaspace was exhausted during native compilation.
+      - name: Gradle assembleDebug
+        run: |
+          cd android && ./gradlew assembleDebug --parallel --build-cache \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: orca-mobile-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
