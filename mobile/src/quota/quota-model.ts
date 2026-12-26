@@ -34,7 +34,7 @@ export function quotaLevelFor(usedPercent: number): QuotaLevel {
   return 'ok'
 }
 
-const WINDOW_RANK: Record<string, number> = { '5h': 0, weekly: 1, monthly: 2 }
+const WINDOW_RANK: Record<string, number> = { '5h': 0, window: 0, weekly: 1, monthly: 2 }
 
 function windowRank(id: string): number {
   return WINDOW_RANK[id] ?? Number.MAX_SAFE_INTEGER
@@ -65,6 +65,62 @@ export function windowDisplayLabel(window: QuotaWindowData, nowMs: number): stri
     return exhaustedHoursLabel(window.resetsAt, nowMs) ?? window.shortLabel
   }
   return window.shortLabel
+}
+
+/** Window duration (ms) by id — drives the left-wall elapsed reset rail. */
+export const QUOTA_WINDOW_DURATION_MS: Record<string, number> = {
+  '5h': 5 * 3_600_000,
+  window: 5 * 3_600_000,
+  weekly: 7 * 86_400_000,
+  monthly: 30 * 86_400_000
+}
+
+export type ExhaustedCountdown = { value: string; unit: 'm' | 'h' | 'd' }
+
+/** Stacked countdown for an exhausted window, capped at 99 per unit (m → h → d); null when reset is unknown or past. */
+export function exhaustedCountdownParts(
+  resetsAt: number | null,
+  nowMs: number
+): ExhaustedCountdown | null {
+  if (resetsAt === null) {
+    return null
+  }
+  const deltaMs = resetsAt - nowMs
+  if (deltaMs <= 0) {
+    return null
+  }
+  const minutes = Math.max(1, Math.ceil(deltaMs / 60_000))
+  if (minutes <= 99) {
+    return { value: String(minutes), unit: 'm' }
+  }
+  const hours = Math.ceil(deltaMs / 3_600_000)
+  if (hours <= 99) {
+    return { value: String(hours), unit: 'h' }
+  }
+  return { value: String(Math.ceil(deltaMs / 86_400_000)), unit: 'd' }
+}
+
+const WINDOW_RUNE: Record<string, string> = { '5h': '5', weekly: 'W', monthly: 'M' }
+
+/** Single-char rune for the fuel label: 5h's "5", weekly's "W", monthly's "M", else the first letter of shortLabel. */
+export function windowRune(window: QuotaWindowData): string {
+  const fixed = WINDOW_RUNE[window.id]
+  if (fixed !== undefined) {
+    return fixed
+  }
+  return (window.shortLabel.slice(0, 1) || window.id.slice(0, 1)).toUpperCase()
+}
+
+export type QuotaWindowState = QuotaWindowData & { suppressed: boolean }
+
+/** Shortest window first; shorter windows are suppressed when a longer one is exhausted (locked out). */
+export function quotaWindowStates(windows: QuotaWindowData[]): QuotaWindowState[] {
+  const sorted = sortQuotaWindows(windows)
+  const firstExhausted = sorted.findIndex((window) => window.usedPercent >= 100)
+  return sorted.map((window, index) => ({
+    ...window,
+    suppressed: firstExhausted !== -1 && index < firstExhausted
+  }))
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

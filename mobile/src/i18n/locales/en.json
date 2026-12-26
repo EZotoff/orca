@@ -10687,6 +10687,9 @@
   "quotaStrip": {
     "degraded": "stale",
     "providerA11y": "{{name}} quota: {{windows}}",
+    "statusUnconfigured": "unconfigured",
+    "statusNoData": "no data",
+    "statusUnavailable": "unavailable",
     "settingsTitle": "Quota strip",
     "settingsFooter": "Shows LLM provider quota usage above chat. Leave the endpoint empty to hide it.",
     "endpointRow": "Endpoint URL",
