@@ -10687,6 +10687,8 @@
   "quotaStrip": {
     "degraded": "stale",
     "providerA11y": "{{name}} quota: {{windows}}",
+    "unreachable": "unreachable",
+    "unreachableA11y": "Quota endpoint unreachable: {{reason}} at {{time}}",
     "statusUnconfigured": "unconfigured",
     "statusNoData": "no data",
     "statusUnavailable": "unavailable",

@@ -160,7 +160,7 @@ export function parseQuotaResponse(payload: unknown): QuotaSnapshot | null {
           shortLabel: stringOf(raw.shortLabel),
           label: stringOf(raw.label),
           usedPercent,
-          resetsAt: finiteNumberOrNull(raw.resetsAt)
+          resetsAt: finiteNumberOrNull(raw.resetsAt) ?? finiteNumberOrNull(raw.resetsAtMs)
         })
       }
     }
@@ -173,4 +173,36 @@ export function parseQuotaResponse(payload: unknown): QuotaSnapshot | null {
     })
   }
   return { providers }
+}
+
+/** `<baseUrl>/api/quotas`, tolerating trailing slashes or an already-complete quota URL. */
+export function quotaQuotasUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, '')
+  return trimmed.endsWith('/api/quotas') ? trimmed : `${trimmed}/api/quotas`
+}
+
+export type QuotaFailure = { reason: string; atMs: number }
+
+export type QuotaStripView =
+  | { kind: 'hidden' }
+  | { kind: 'unreachable'; reason: string; atMs: number }
+  | { kind: 'data'; snapshot: QuotaSnapshot; degraded: boolean }
+
+/** What the strip shows: an endpoint that never succeeded gets an unreachable chip instead of silence. */
+export function quotaStripView(
+  baseUrl: string,
+  state: { snapshot: QuotaSnapshot | null; degraded: boolean; failure: QuotaFailure | null }
+): QuotaStripView {
+  if (baseUrl.trim() === '') {
+    return { kind: 'hidden' }
+  }
+  if (state.snapshot === null) {
+    return state.failure === null
+      ? { kind: 'hidden' }
+      : { kind: 'unreachable', reason: state.failure.reason, atMs: state.failure.atMs }
+  }
+  if (state.snapshot.providers.length === 0) {
+    return { kind: 'hidden' }
+  }
+  return { kind: 'data', snapshot: state.snapshot, degraded: state.degraded }
 }

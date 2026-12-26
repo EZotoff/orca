@@ -1,56 +1,78 @@
 import { useEffect, useState } from 'react'
 import { AppState, type AppStateStatus } from 'react-native'
-import { parseQuotaResponse, type QuotaSnapshot } from './quota-model'
+import { errorMessage } from '../../../src/shared/errors/error-message'
+import {
+  parseQuotaResponse,
+  quotaQuotasUrl,
+  type QuotaFailure,
+  type QuotaSnapshot
+} from './quota-model'
 
 // Poll while the app is foregrounded only; backgrounded means no fetches.
 const POLL_INTERVAL_MS = 5 * 60 * 1000
 const FETCH_TIMEOUT_MS = 15_000
 
 export type QuotaProvidersState = {
-  /** null until the first successful fetch, so the strip renders nothing. */
+  /** null until the first successful fetch. */
   snapshot: QuotaSnapshot | null
   /** The last poll failed and the snapshot shown is the last good one. */
   degraded: boolean
   /** When the snapshot was fetched (epoch ms); drives the hours-until-reset labels. */
   fetchedAtMs: number
+  /** Last fetch failure, kept so a configured endpoint that never succeeded shows its chip. */
+  failure: QuotaFailure | null
+}
+
+const INITIAL_STATE: QuotaProvidersState = {
+  snapshot: null,
+  degraded: false,
+  fetchedAtMs: 0,
+  failure: null
+}
+
+// AppState.currentState is null before the native initial value lands; only background/inactive are not foreground.
+function isForeground(status: string | null | undefined): boolean {
+  return status !== 'background' && status !== 'inactive'
 }
 
 /** Polls `<baseUrl>/api/quotas` every 5 minutes while foregrounded, keeping the last good data on failures. */
 export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
-  const [state, setState] = useState<QuotaProvidersState>({
-    snapshot: null,
-    degraded: false,
-    fetchedAtMs: 0
-  })
+  const [state, setState] = useState<QuotaProvidersState>(INITIAL_STATE)
   useEffect(() => {
-    if (baseUrl === '') {
-      setState({ snapshot: null, degraded: false, fetchedAtMs: 0 })
+    setState(INITIAL_STATE)
+    if (baseUrl.trim() === '') {
       return
     }
-    const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | null = null
     let disposed = false
     let inFlight = false
+    let foreground = isForeground(AppState.currentState)
+    let activeController: AbortController | null = null
     let snapshot: QuotaSnapshot | null = null
     let degraded = false
     let fetchedAtMs = 0
+    let failure: QuotaFailure | null = null
 
     const publish = () => {
       if (!disposed) {
-        setState({ snapshot, degraded, fetchedAtMs })
+        setState({ snapshot, degraded, fetchedAtMs, failure })
       }
     }
 
     const fetchOnce = async () => {
-      if (inFlight) {
+      if (inFlight || disposed) {
         return
       }
       inFlight = true
+      const controller = new AbortController()
+      activeController = controller
+      let timedOut = false
       const timeout = setTimeout(() => {
+        timedOut = true
         controller.abort()
       }, FETCH_TIMEOUT_MS)
       try {
-        const response = await fetch(`${baseUrl}/api/quotas`, {
+        const response = await fetch(quotaQuotasUrl(baseUrl), {
           signal: controller.signal,
           headers: { Accept: 'application/json' }
         })
@@ -59,23 +81,28 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
         }
         const parsed = parseQuotaResponse(await response.json())
         if (parsed === null) {
-          throw new Error('Unexpected /api/quotas payload')
+          throw new Error('unexpected /api/quotas payload')
         }
         snapshot = parsed
         degraded = false
         fetchedAtMs = Date.now()
-      } catch {
-        // Keep the last good data, marked degraded; before the first success keep rendering nothing.
+        failure = null
+      } catch (error) {
+        failure = { reason: timedOut ? 'timed out' : errorMessage(error), atMs: Date.now() }
+        // Keep the last good data, marked degraded; before the first success the strip shows the chip.
         degraded = snapshot !== null
       } finally {
         clearTimeout(timeout)
+        if (activeController === controller) {
+          activeController = null
+        }
         inFlight = false
+        publish()
       }
-      publish()
     }
 
     const schedule = () => {
-      if (disposed || timer !== null) {
+      if (disposed || !foreground || timer !== null) {
         return
       }
       timer = setTimeout(() => {
@@ -92,7 +119,8 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
     }
 
     const onAppStateChange = (status: AppStateStatus) => {
-      if (status === 'active') {
+      foreground = isForeground(status)
+      if (foreground) {
         void fetchOnce()
         schedule()
       } else {
@@ -100,7 +128,7 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
       }
     }
 
-    if (AppState.currentState === 'active') {
+    if (foreground) {
       void fetchOnce()
       schedule()
     }
@@ -109,7 +137,7 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
       disposed = true
       subscription.remove()
       stopPolling()
-      controller.abort()
+      activeController?.abort()
     }
   }, [baseUrl])
   return state

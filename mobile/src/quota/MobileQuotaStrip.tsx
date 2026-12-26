@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { ScrollView, Text, View } from 'react-native'
+import { Gauge } from 'lucide-react-native'
 import Svg, {
   ClipPath,
   Defs,
@@ -14,12 +15,13 @@ import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { radii, spacing, type } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
-import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
+import { useMobileColorScheme, useMobileColors } from '../theme/use-mobile-color-scheme'
 import { quotaEndpointBaseUrlPreference } from './quota-endpoint-preference'
 import {
   QUOTA_WINDOW_DURATION_MS,
   exhaustedCountdownParts,
   quotaLevelFor,
+  quotaStripView,
   quotaWindowStates,
   windowRune,
   type QuotaProviderData,
@@ -53,13 +55,38 @@ function statusWord(provider: QuotaProviderData, t: Translate): string {
 /** Under the chat top bar on every session screen: one fuel monoblock per provider, codes badge up front. */
 export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
   const baseUrl = quotaEndpointBaseUrlPreference.useValue()
-  const { snapshot, degraded, fetchedAtMs } = useQuotaProviders(baseUrl)
+  const status = useQuotaProviders(baseUrl)
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
-  // No endpoint or nothing fetched yet: render nothing, so no empty gap.
-  if (baseUrl === '' || snapshot === null || snapshot.providers.length === 0) {
+  const colors = useMobileColors()
+  const view = quotaStripView(baseUrl, status)
+  // No endpoint or no data yet: render nothing; a failed first fetch renders the unreachable chip.
+  if (view.kind === 'hidden') {
     return null
   }
+  if (view.kind === 'unreachable') {
+    const at = formatFailureTime(view.atMs)
+    return (
+      <View style={styles.strip}>
+        <View
+          accessible
+          accessibilityLabel={t(
+            'quotaStrip.unreachableA11y',
+            'Quota endpoint unreachable: {{reason}} at {{time}}',
+            { reason: view.reason, time: at }
+          )}
+          style={styles.chipRow}
+        >
+          <Gauge size={12} color={colors.statusAmber} />
+          <Text style={styles.chipText}>{t('quotaStrip.unreachable', 'unreachable')}</Text>
+          <Text numberOfLines={1} style={styles.chipDetail}>
+            {view.reason} · {at}
+          </Text>
+        </View>
+      </View>
+    )
+  }
+  const { snapshot, degraded } = view
   return (
     <View style={styles.strip}>
       {degraded ? (
@@ -78,13 +105,20 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
             key={`${provider.providerId}:${index}`}
             blockId={`${provider.providerId}:${index}`}
             provider={provider}
-            nowMs={fetchedAtMs}
+            nowMs={status.fetchedAtMs}
           />
         ))}
       </ScrollView>
     </View>
   )
 })
+
+function formatFailureTime(atMs: number): string {
+  const date = new Date(atMs)
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+  return `${hours}:${minutes}`
+}
 
 function QuotaProviderFuel({
   blockId,
@@ -335,6 +369,14 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   degradedDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.statusAmber },
   degradedText: { ...type.badge, color: colors.statusAmberText },
+  chipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md
+  },
+  chipText: { ...type.badge, color: colors.statusAmberText },
+  chipDetail: { ...type.badge, color: colors.textMuted, flexShrink: 1 },
   row: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: 'center' },
   provider: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   identity: { flexDirection: 'row', alignItems: 'center', gap: 3 },
