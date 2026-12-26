@@ -91,3 +91,61 @@ jobs:
           name: orca-mobile-release-apk
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+  # Debug variant for logcat capture: RN release builds silence console.log, so the [quota]
+  # diagnostics are only visible from a debug build, and one with the JS bundle so it runs standalone.
+  apk-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: write
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Install mobile dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Expo prebuild
+        run: npx expo prebuild --platform android --no-install
+
+      # Debug builds skip JS bundling by default; bundling makes the APK runnable standalone.
+      - name: Bundle JS into the debug variant
+        run: |
+          sed -i 's|^ *// debuggableVariants = .*|    debuggableVariants = []|' android/app/build.gradle
+          grep -n 'debuggableVariants' android/app/build.gradle
+
+      - name: Gradle assembleDebug
+        run: |
+          cd android && ./gradlew assembleDebug --parallel --build-cache \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: orca-mobile-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
