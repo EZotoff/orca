@@ -41,6 +41,7 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
   useEffect(() => {
     setState(INITIAL_STATE)
     if (baseUrl.trim() === '') {
+      console.log('[quota] effect: baseUrl empty, strip hidden')
       return
     }
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -55,6 +56,14 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
 
     const publish = () => {
       if (!disposed) {
+        console.log(
+          '[quota] publish:',
+          JSON.stringify({
+            providers: snapshot === null ? null : snapshot.providers.length,
+            degraded,
+            failure: failure === null ? null : failure.reason
+          })
+        )
         setState({ snapshot, degraded, fetchedAtMs, failure })
       }
     }
@@ -72,7 +81,9 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
         controller.abort()
       }, FETCH_TIMEOUT_MS)
       try {
-        const response = await fetch(quotaQuotasUrl(baseUrl), {
+        const url = quotaQuotasUrl(baseUrl)
+        console.log('[quota] fetch:', url)
+        const response = await fetch(url, {
           signal: controller.signal,
           headers: { Accept: 'application/json' }
         })
@@ -87,8 +98,11 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
         degraded = false
         fetchedAtMs = Date.now()
         failure = null
+        console.log('[quota] fetch ok:', response.status, 'providers:', parsed.providers.length)
       } catch (error) {
-        failure = { reason: timedOut ? 'timed out' : errorMessage(error), atMs: Date.now() }
+        const reason = timedOut ? 'timed out' : errorMessage(error)
+        failure = { reason, atMs: Date.now() }
+        console.log('[quota] fetch fail:', reason)
         // Keep the last good data, marked degraded; before the first success the strip shows the chip.
         degraded = snapshot !== null
       } finally {
@@ -119,6 +133,7 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
     }
 
     const onAppStateChange = (status: AppStateStatus) => {
+      console.log('[quota] appState:', status)
       foreground = isForeground(status)
       if (foreground) {
         void fetchOnce()
@@ -132,12 +147,21 @@ export function useQuotaProviders(baseUrl: string): QuotaProvidersState {
       void fetchOnce()
       schedule()
     }
+    console.log(
+      '[quota] effect: baseUrl=' +
+        JSON.stringify(baseUrl) +
+        ' appState=' +
+        String(AppState.currentState) +
+        ' foreground=' +
+        String(foreground)
+    )
     const subscription = AppState.addEventListener('change', onAppStateChange)
     return () => {
       disposed = true
       subscription.remove()
       stopPolling()
       activeController?.abort()
+      console.log('[quota] cleanup')
     }
   }, [baseUrl])
   return state

@@ -60,6 +60,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
   const view = quotaStripView(baseUrl, status)
+  console.log('[quota] strip view:', view.kind)
   // No endpoint or no data yet: render nothing; a failed first fetch renders the unreachable chip.
   if (view.kind === 'hidden') {
     return null
