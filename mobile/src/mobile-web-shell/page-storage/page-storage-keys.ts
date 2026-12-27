@@ -84,7 +84,9 @@ export const PAGE_STORAGE_EXACT_KEYS = [
   /** Task sources turned off in the Tasks filter. */
   'orca:hiddenTaskSources',
   /** Bot groups whose Items list was left on Everywhere. */
-  'orca:botGroupItemsEverywhere'
+  'orca:botGroupItemsEverywhere',
+  /** The quota strip's endpoint, read by the session page's own strip under the chat header. */
+  'orca:quota:endpointBaseUrl'
 ] as const
 
 /**
@@ -107,6 +109,7 @@ export const NEGOTIATED_PAGE_STORAGE_KEYS = [
   'orca:nativeChat:recentMentions',
   'orca:hiddenTaskSources',
   'orca:botGroupItemsEverywhere',
+  'orca:quota:endpointBaseUrl',
   CLOSED_BOT_GROUP_THREADS_PREFIX
 ] as const
 

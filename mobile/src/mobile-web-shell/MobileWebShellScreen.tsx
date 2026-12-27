@@ -3,6 +3,7 @@ import { Alert, Linking, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MobileQuotaStrip } from '../quota/MobileQuotaStrip'
 import { createShellPageOpener } from './shell-page-opener'
+import { isSessionShellRoute } from './routing/shell-screen-route'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
 import { OrcaMobileWebShellView } from '../../modules/orca-mobile-web-shell/src/index'
 import { parseMobileWebShellLoadState } from '../../modules/orca-mobile-web-shell/src/load-state'
@@ -370,13 +371,16 @@ export function MobileWebShellScreen({
       {/* Keep the notice above the working page so dismissal leaves its document intact. */}
       {banner && <HostRouteNoticeBanner {...banner} onDismiss={dismissBanner} />}
       {/* Quota band above the page; it pads the status-bar inset itself and collapses when hidden,
-          and its measured height flips the page's topCovered so the page drops its own padding. */}
-      <View
-        testID="quota-strip-band"
-        onLayout={(event) => setQuotaBandHeight(event.nativeEvent.layout.height)}
-      >
-        <MobileQuotaStrip topInset={banner ? 0 : insets.top} />
-      </View>
+          and its measured height flips the page's topCovered so the page drops its own padding.
+          Session pages draw their own strip under the chat header, so a band here would duplicate it. */}
+      {!isSessionShellRoute(route.pathname) && (
+        <View
+          testID="quota-strip-band"
+          onLayout={(event) => setQuotaBandHeight(event.nativeEvent.layout.height)}
+        >
+          <MobileQuotaStrip topInset={banner ? 0 : insets.top} />
+        </View>
+      )}
       <OrcaMobileWebShellView
         key={state.sessionId}
         ref={bridge.viewRef}

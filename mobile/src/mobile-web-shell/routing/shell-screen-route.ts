@@ -12,3 +12,8 @@ export function shellScreenRouteKey(route: BridgeInitRoute): string {
   const search = new URLSearchParams(route.params ?? {}).toString()
   return search === '' ? route.pathname : `${route.pathname}?${search}`
 }
+
+// The session page draws its own quota strip under its chat header; a shell band above the WebView would duplicate it.
+export function isSessionShellRoute(pathname: string): boolean {
+  return /^\/h\/[^/]+\/session\/[^/]+\/?$/.test(pathname)
+}

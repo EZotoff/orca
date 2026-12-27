@@ -118,6 +118,21 @@ describe('persisted browser view mode storage key', () => {
   })
 })
 
+describe('quota endpoint storage key', () => {
+  it('serves the session page strip its endpoint, negotiated so older pages refuse nothing', () => {
+    // The page strip reads this in init; an unlisted key silently falls back to an empty URL and hides the strip in-shell only.
+    expect(isPageStorageKey('orca:quota:endpointBaseUrl')).toBe(true)
+    expect(isPageStorageKeyForRoute('orca:quota:endpointBaseUrl', 'host-1', SESSION_ROUTE)).toBe(
+      true
+    )
+    expect(pageStorageKeysForRoute('host-1', SESSION_ROUTE)).toContain('orca:quota:endpointBaseUrl')
+    expect(pageReadsStorageKey('orca:quota:endpointBaseUrl', null)).toBe(false)
+    expect(pageReadsStorageKey('orca:quota:endpointBaseUrl', ['orca:quota:endpointBaseUrl'])).toBe(
+      true
+    )
+  })
+})
+
 describe('what init may carry', () => {
   it('keeps an ordinary value and names the oversized value it drops', () => {
     const held = {
