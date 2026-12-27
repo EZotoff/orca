@@ -373,12 +373,16 @@ export function MobileWebShellScreen({
         hostId={hostId}
         state={state}
         onRetry={() => {
-          if (unreadable) { retryHostSnapshot() }
+          if (unreadable) {
+            retryHostSnapshot()
+          }
           retry()
         }}
         onDiagnostics={() => router.push({ pathname: '/connection-log', params: { hostId } })}
         // Pop one level when possible; fall back to Home on cold deep-link entry.
-        onBackToHosts={() => void (popShellStack() === 'nothing-to-pop' && openPageRoute('/', true))}
+        onBackToHosts={() =>
+          void (popShellStack() === 'nothing-to-pop' && openPageRoute('/', true))
+        }
         downloadProgress={downloadProgress}
         host={snapshot?.host ?? null}
       />
@@ -388,18 +392,14 @@ export function MobileWebShellScreen({
     <View
       ref={pageFold.rootRef}
       onLayout={pageFold.onRootLayout}
-      style={[
-        styles.shellRoot,
-        // The page pads system bars from init insets; a visible banner owns the status-bar strip.
-        { paddingTop: noticeShown ? insets.top : 0 },
-        overlay && { backgroundColor: 'transparent' }
-      ]}
+      // The page pads system bars from init insets; a visible banner owns the status-bar strip.
+      style={[styles.shellRoot, { paddingTop: noticeShown ? insets.top : 0 }, overlay && { backgroundColor: 'transparent' }]}
       testID="mobile-web-shell-ready"
     >
       {/* Keep the notice above the working page so dismissal leaves its document intact. */}
       {banner && <HostRouteNoticeBanner {...banner} onDismiss={dismissBanner} />}
-      {/* Native band above the page: the quota strip stays visible over web-rendered chats. */}
-      <MobileQuotaStrip />
+      {/* Quota band above the page; the status-bar inset applies only when no banner owns that strip. */}
+      <MobileQuotaStrip topInset={banner ? 0 : insets.top} />
       <OrcaMobileWebShellView
         key={state.sessionId}
         ref={bridge.viewRef}
@@ -415,9 +415,7 @@ export function MobileWebShellScreen({
         onExternalNavigation={(event) => {
           // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.
           const target = cancelledShellNavigationTarget(event.nativeEvent.url)
-          if (target !== null) {
-            openUrlForPage(target)
-          }
+          if (target !== null) { openUrlForPage(target) }
         }}
         onLoadState={(event) => {
           const parsed = parseMobileWebShellLoadState(event.nativeEvent)
@@ -425,10 +423,8 @@ export function MobileWebShellScreen({
             openTarget.pageLost(parsed.offScreen === true)
             reportShellFailure(parsed.reason, parsed.reclaimed === true)
           } else if (parsed?.state === 'ready') {
-            // Load completion proves only response commit; start waiting for the page’s own first paint here.
             reportDocumentLoaded()
           } else if (parsed?.state === 'loading') {
-            // Cover on load start: the old document remains visible until the new one paints, before ready arrives.
             reportDocumentStarted()
           }
         }}
@@ -442,5 +438,6 @@ export function MobileWebShellScreen({
 const stylesSheet = themedStyleSheet((colors) => ({
   shellRoot: { flex: 1, backgroundColor: colors.bgBase },
   shellView: { flex: 1 },
-  unpaintedOverlay: { opacity: 0 }
+  unpaintedOverlay: { opacity: 0 },
+  quotaBand: { backgroundColor: colors.chatCanvas }
 }))

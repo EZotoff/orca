@@ -27,7 +27,12 @@ import {
 import { useQuotaProviders } from './use-quota-providers'
 
 /** Under the chat top bar on every session screen: one fuel monoblock per provider, codes badge up front. */
-export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
+export const MobileQuotaStrip = memo(function MobileQuotaStrip({
+  topInset = 0
+}: {
+  /** Status-bar inset to pad when the host screen sits edge-to-edge with no native header. */
+  topInset?: number
+}) {
   const baseUrl = quotaEndpointBaseUrlPreference.useValue()
   const status = useQuotaProviders(baseUrl)
   const t = useMobileTranslation()
@@ -41,7 +46,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
   if (view.kind === 'unreachable') {
     const at = formatFailureTime(view.atMs)
     return (
-      <View style={styles.strip}>
+      <View style={[styles.strip, { paddingTop: spacing.xs + topInset }]}>
         <View
           accessible
           accessibilityLabel={t(
@@ -62,7 +67,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
   }
   const { snapshot, degraded } = view
   return (
-    <View style={styles.strip}>
+    <View style={[styles.strip, { paddingTop: spacing.xs + topInset }]}>
       {degraded ? (
         <View style={styles.degraded}>
           <View style={styles.degradedDot} />
@@ -72,6 +77,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        fadingEdgeLength={0}
         contentContainerStyle={styles.row}
       >
         {snapshot.providers.map((provider, index) => (
@@ -98,6 +104,10 @@ function QuotaProviderFuel({ provider, nowMs }: { provider: QuotaProviderData; n
   const styles = useThemedStyles(stylesSheet)
   const states = quotaWindowStates(provider.windows)
   const usable = provider.status === 'ok' && states.length > 0
+  if (!usable) {
+    // Unconfigured/error providers have no usage to plot; a bare state word would just be noise.
+    return null
+  }
   const symbol = provider.symbol === '' ? provider.name.slice(0, 2).toUpperCase() : provider.symbol
   const windowsText = states
     .map((state) => `${state.shortLabel} ${Math.round(state.usedPercent)}%`)
@@ -107,7 +117,7 @@ function QuotaProviderFuel({ provider, nowMs }: { provider: QuotaProviderData; n
       accessible
       accessibilityLabel={t('quotaStrip.providerA11y', '{{name}} quota: {{windows}}', {
         name: provider.name,
-        windows: usable ? windowsText : statusWord(provider, t)
+        windows: windowsText
       })}
       style={styles.provider}
     >
@@ -116,38 +126,19 @@ function QuotaProviderFuel({ provider, nowMs }: { provider: QuotaProviderData; n
           {symbol}
         </Text>
       </View>
-      {usable ? (
-        <View style={styles.monoblock}>
-          {states.map((window, index) => (
-            <QuotaFuelChamber
-              key={`${window.id}:${index}`}
-              window={window}
-              index={index}
-              count={states.length}
-              nowMs={nowMs}
-            />
-          ))}
-        </View>
-      ) : (
-        <Text numberOfLines={1} style={styles.statusWord}>
-          {statusWord(provider, t)}
-        </Text>
-      )}
+      <View style={styles.monoblock}>
+        {states.map((window, index) => (
+          <QuotaFuelChamber
+            key={`${window.id}:${index}`}
+            window={window}
+            index={index}
+            count={states.length}
+            nowMs={nowMs}
+          />
+        ))}
+      </View>
     </View>
   )
-}
-
-function statusWord(
-  provider: QuotaProviderData,
-  t: ReturnType<typeof useMobileTranslation>
-): string {
-  if (provider.status === 'unconfigured') {
-    return t('quotaStrip.statusUnconfigured', 'unconfigured')
-  }
-  if (provider.status === 'error') {
-    return t('quotaStrip.statusUnavailable', 'unavailable')
-  }
-  return t('quotaStrip.statusNoData', 'no data')
 }
 
 function QuotaFuelChamber({
@@ -295,12 +286,6 @@ const stylesSheet = themedStyleSheet((colors) => ({
     fontWeight: '700',
     letterSpacing: 0.4,
     lineHeight: 11
-  },
-  statusWord: {
-    color: colors.textMuted,
-    fontFamily: type.code.fontFamily,
-    fontSize: 12,
-    lineHeight: 14
   },
   monoblock: { flexDirection: 'row', alignItems: 'flex-end', gap: FUEL_SEAM },
   chamber: {
