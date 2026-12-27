@@ -393,12 +393,16 @@ export function MobileWebShellScreen({
       ref={pageFold.rootRef}
       onLayout={pageFold.onRootLayout}
       // The page pads system bars from init insets; a visible banner owns the status-bar strip.
-      style={[styles.shellRoot, { paddingTop: noticeShown ? insets.top : 0 }, overlay && { backgroundColor: 'transparent' }]}
+      style={[
+        styles.shellRoot,
+        { paddingTop: noticeShown ? insets.top : 0 },
+        overlay && { backgroundColor: 'transparent' }
+      ]}
       testID="mobile-web-shell-ready"
     >
       {/* Keep the notice above the working page so dismissal leaves its document intact. */}
       {banner && <HostRouteNoticeBanner {...banner} onDismiss={dismissBanner} />}
-      {/* Quota band above the page; the status-bar inset applies only when no banner owns that strip. */}
+      {/* Quota band above the page; it pads the status-bar inset itself and collapses when hidden. */}
       <MobileQuotaStrip topInset={banner ? 0 : insets.top} />
       <OrcaMobileWebShellView
         key={state.sessionId}
@@ -415,7 +419,9 @@ export function MobileWebShellScreen({
         onExternalNavigation={(event) => {
           // Drop schemes outside the three allowed ones; shell-document URLs are already refused before this callback.
           const target = cancelledShellNavigationTarget(event.nativeEvent.url)
-          if (target !== null) { openUrlForPage(target) }
+          if (target !== null) {
+            openUrlForPage(target)
+          }
         }}
         onLoadState={(event) => {
           const parsed = parseMobileWebShellLoadState(event.nativeEvent)
@@ -438,6 +444,5 @@ export function MobileWebShellScreen({
 const stylesSheet = themedStyleSheet((colors) => ({
   shellRoot: { flex: 1, backgroundColor: colors.bgBase },
   shellView: { flex: 1 },
-  unpaintedOverlay: { opacity: 0 },
-  quotaBand: { backgroundColor: colors.chatCanvas }
+  unpaintedOverlay: { opacity: 0 }
 }))

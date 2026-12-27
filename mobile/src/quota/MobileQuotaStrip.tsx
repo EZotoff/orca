@@ -46,7 +46,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip({
   if (view.kind === 'unreachable') {
     const at = formatFailureTime(view.atMs)
     return (
-      <View style={[styles.strip, { paddingTop: spacing.xs + topInset }]}>
+      <View style={[styles.strip, { paddingTop: 3 + topInset }]}>
         <View
           accessible
           accessibilityLabel={t(
@@ -67,7 +67,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip({
   }
   const { snapshot, degraded } = view
   return (
-    <View style={[styles.strip, { paddingTop: spacing.xs + topInset }]}>
+    <View style={[styles.strip, { paddingTop: 3 + topInset }]}>
       {degraded ? (
         <View style={styles.degraded}>
           <View style={styles.degradedDot} />
@@ -250,7 +250,7 @@ function countUnitSize(value: string): number {
 }
 
 const stylesSheet = themedStyleSheet((colors) => ({
-  strip: { backgroundColor: colors.chatCanvas, paddingTop: spacing.xs, paddingBottom: spacing.sm },
+  strip: { backgroundColor: colors.chatCanvas },
   degraded: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -269,7 +269,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
   chipText: { ...type.badge, color: colors.statusAmberText },
   chipDetail: { ...type.badge, color: colors.textMuted, flexShrink: 1 },
   row: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: 'center' },
-  provider: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  provider: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   symbolBox: {
     width: FUEL_SIZE * 1.06,
     height: FUEL_SIZE,
