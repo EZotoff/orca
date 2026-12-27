@@ -3,6 +3,9 @@ import {
   parseQuotaResponse,
   quotaQuotasUrl,
   quotaStripView,
+  vendorGroupQuotaProviders,
+  vendorTimeframeBlocks,
+  type QuotaProviderData,
   type QuotaSnapshot
 } from './quota-model'
 
@@ -155,5 +158,81 @@ describe('parseQuotaResponse', () => {
       ]
     })
     expect(alias?.providers[0]?.windows[0]?.resetsAt).toBe(42)
+  })
+
+  it('carries vendor and icon through to the provider', () => {
+    const parsed = parseQuotaResponse({
+      ok: true,
+      providers: [
+        {
+          providerId: 'gp',
+          name: 'GPT',
+          symbol: 'GP',
+          status: 'ok',
+          vendor: 'openai',
+          icon: 'data:image/png;base64,AAAA',
+          windows: []
+        },
+        {
+          providerId: 'z',
+          name: 'Z',
+          symbol: 'Z',
+          status: 'ok',
+          windows: []
+        }
+      ]
+    })
+    expect(parsed?.providers.map((p) => [p.vendor, p.icon])).toEqual([
+      ['openai', 'data:image/png;base64,AAAA'],
+      [null, null]
+    ])
+  })
+
+  it('groups same-vendor accounts and clusters timeframes with positional slots', () => {
+    const win = (id: string, usedPercent: number) => ({
+      id,
+      shortLabel: '',
+      label: '',
+      usedPercent,
+      resetsAt: null
+    })
+    const accounts: QuotaProviderData[] = [
+      {
+        providerId: 'a1',
+        name: 'A one',
+        symbol: 'GP',
+        status: 'ok',
+        vendor: 'openai',
+        icon: null,
+        windows: [win('5h', 10), win('weekly', 20)]
+      },
+      {
+        providerId: 'a2',
+        name: 'A two',
+        symbol: 'GP',
+        status: 'ok',
+        vendor: 'openai',
+        icon: null,
+        windows: [win('5h', 30), win('weekly', 40), win('monthly', 100)]
+      },
+      {
+        providerId: 'solo',
+        name: 'Solo',
+        symbol: 'S',
+        status: 'ok',
+        vendor: null,
+        icon: null,
+        windows: [win('5h', 50)]
+      }
+    ]
+    const groups = vendorGroupQuotaProviders(accounts)
+    expect(groups.map((group) => group.map((account) => account.providerId))).toEqual([
+      ['a1', 'a2'],
+      ['solo']
+    ])
+    const blocks = vendorTimeframeBlocks(groups[0])
+    expect(blocks.map((block) => block.windowId)).toEqual(['5h', 'weekly', 'monthly'])
+    expect(blocks[0].cells.map((cell) => cell.window?.usedPercent)).toEqual([10, 30])
+    expect(blocks[2].cells.map((cell) => cell.window?.usedPercent ?? null)).toEqual([null, 100])
   })
 })

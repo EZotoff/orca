@@ -16,6 +16,10 @@ export type QuotaProviderData = {
   /** The server's status word; only 'ok' providers carry usable windows. */
   status: string
   windows: QuotaWindowData[]
+  /** Same-vendor accounts (e.g. several openai workspaces) fuse into one timeframe cluster. */
+  vendor?: string | null
+  /** Logo from the payload: data: URI or URL; missing renders the symbol fallback. */
+  icon?: string | null
 }
 
 export type QuotaSnapshot = { providers: QuotaProviderData[] }
@@ -123,6 +127,47 @@ export function quotaWindowStates(windows: QuotaWindowData[]): QuotaWindowState[
   }))
 }
 
+/** Same-vendor accounts fuse into one indicator; everything else groups by itself (dash groupByVendor). */
+export function vendorGroupQuotaProviders(providers: QuotaProviderData[]): QuotaProviderData[][] {
+  const groups = new Map<string, QuotaProviderData[]>()
+  for (const provider of providers) {
+    const key = provider.vendor ?? provider.providerId
+    const group = groups.get(key)
+    if (group) {
+      group.push(provider)
+    } else {
+      groups.set(key, [provider])
+    }
+  }
+  return [...groups.values()]
+}
+
+export type QuotaTimeframeBlock = {
+  windowId: string
+  cells: Array<{ account: QuotaProviderData; window: QuotaWindowState | null }>
+}
+
+/** Timeframe-clustered blocks for a vendor group: [5 5 5] · [W W W], one positional slot per account. */
+export function vendorTimeframeBlocks(accounts: QuotaProviderData[]): QuotaTimeframeBlock[] {
+  const stateByAccount = new Map<string, QuotaWindowState[]>()
+  const windowIds = new Set<string>()
+  for (const account of accounts) {
+    const states = account.status === 'ok' ? quotaWindowStates(account.windows) : []
+    stateByAccount.set(account.providerId, states)
+    for (const state of states) {
+      windowIds.add(state.id)
+    }
+  }
+  const orderedIds = [...windowIds].sort((a, b) => windowRank(a) - windowRank(b))
+  return orderedIds.map((windowId) => ({
+    windowId,
+    cells: accounts.map((account) => ({
+      account,
+      window: (stateByAccount.get(account.providerId) ?? []).find((w) => w.id === windowId) ?? null
+    }))
+  }))
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -169,7 +214,9 @@ export function parseQuotaResponse(payload: unknown): QuotaSnapshot | null {
       name: stringOf(entry.name),
       symbol: stringOf(entry.symbol),
       status: stringOf(entry.status),
-      windows
+      windows,
+      vendor: typeof entry.vendor === 'string' && entry.vendor !== '' ? entry.vendor : null,
+      icon: typeof entry.icon === 'string' && entry.icon !== '' ? entry.icon : null
     })
   }
   return { providers }

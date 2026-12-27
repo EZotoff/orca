@@ -1,10 +1,12 @@
 import { memo } from 'react'
 import { ScrollView, Text, View } from 'react-native'
 import { Gauge } from 'lucide-react-native'
+import { LinearGradient } from 'expo-linear-gradient'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { radii, spacing, type } from '../theme/mobile-theme'
+import { spacing, type } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 import { useMobileColorScheme, useMobileColors } from '../theme/use-mobile-color-scheme'
+import { QuotaBadge } from './quota-badge'
 import { quotaEndpointBaseUrlPreference } from './quota-endpoint-preference'
 import {
   FUEL_CELL_W,
@@ -20,6 +22,8 @@ import {
   quotaLevelFor,
   quotaStripView,
   quotaWindowStates,
+  vendorGroupQuotaProviders,
+  vendorTimeframeBlocks,
   windowRune,
   type QuotaProviderData,
   type QuotaWindowState
@@ -80,10 +84,10 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip({
         fadingEdgeLength={0}
         contentContainerStyle={styles.row}
       >
-        {snapshot.providers.map((provider, index) => (
+        {vendorGroupQuotaProviders(snapshot.providers).map((accounts, index) => (
           <QuotaProviderFuel
-            key={`${provider.providerId}:${index}`}
-            provider={provider}
+            key={`${accounts[0].providerId}:${index}`}
+            accounts={accounts}
             nowMs={status.fetchedAtMs}
           />
         ))}
@@ -99,76 +103,117 @@ function formatFailureTime(atMs: number): string {
   return `${hours}:${minutes}`
 }
 
-function QuotaProviderFuel({ provider, nowMs }: { provider: QuotaProviderData; nowMs: number }) {
+function QuotaProviderFuel({ accounts, nowMs }: { accounts: QuotaProviderData[]; nowMs: number }) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
-  const scheme = useMobileColorScheme()
-  const palette = fuelPalette(scheme)
-  const states = quotaWindowStates(provider.windows)
-  const usable = provider.status === 'ok' && states.length > 0
+  const lead = accounts[0]
+  const usable = accounts.some((account) => account.status === 'ok' && account.windows.length > 0)
   if (!usable) {
     // Unconfigured/error providers have no usage to plot; a bare state word would just be noise.
     return null
   }
-  const symbol = provider.symbol === '' ? provider.name.slice(0, 2).toUpperCase() : provider.symbol
-  const windowsText = states
+  const leadStates = lead.status === 'ok' ? quotaWindowStates(lead.windows) : []
+  const windowsText = leadStates
     .map((state) => `${state.shortLabel} ${Math.round(state.usedPercent)}%`)
     .join(', ')
   return (
     <View
       accessible
       accessibilityLabel={t('quotaStrip.providerA11y', '{{name}} quota: {{windows}}', {
-        name: provider.name,
+        name: lead.name,
         windows: windowsText
       })}
       style={styles.provider}
     >
-      <View style={styles.symbolBox}>
-        <Text numberOfLines={1} style={styles.symbolText}>
-          {symbol}
-        </Text>
-      </View>
-      {/* One fused silhouette (dash monoblockCellPath): flat 90 tops, rounded outer bottom only;
-          the wrapper carries the track color so the hairline seams read as cuts, not page gaps. */}
-      <View
-        style={[
-          styles.monoblock,
-          {
-            backgroundColor: palette.track,
-            borderBottomLeftRadius: 2.5,
-            borderBottomRightRadius: 2.5,
-            overflow: 'hidden'
-          }
-        ]}
-      >
-        {states.map((window, index) => (
-          <QuotaFuelChamber
-            key={`${window.id}:${index}`}
-            window={window}
-            index={index}
-            count={states.length}
-            nowMs={nowMs}
-          />
-        ))}
-      </View>
+      <QuotaBadge provider={lead} />
+      {accounts.length > 1 ? (
+        <View style={styles.clusters}>
+          {vendorTimeframeBlocks(accounts).map((block) => (
+            <QuotaFuelMonoblock key={block.windowId} cells={block.cells} nowMs={nowMs} centerRuneOnly />
+          ))}
+        </View>
+      ) : (
+        <QuotaFuelMonoblock
+          cells={quotaWindowStates(lead.windows).map((window) => ({ account: lead, window }))}
+          nowMs={nowMs}
+          centerRuneOnly={false}
+        />
+      )}
+    </View>
+  )
+}
+
+function QuotaFuelMonoblock({
+  cells,
+  nowMs,
+  centerRuneOnly
+}: {
+  cells: Array<{ account: QuotaProviderData; window: QuotaWindowState | null }>
+  nowMs: number
+  centerRuneOnly: boolean
+}) {
+  const scheme = useMobileColorScheme()
+  const palette = fuelPalette(scheme)
+  const styles = useThemedStyles(stylesSheet)
+  const centerIdx = Math.floor((cells.length - 1) / 2)
+  return (
+    <View
+      style={[
+        styles.monoblock,
+        {
+          backgroundColor: palette.track,
+          borderBottomLeftRadius: 2.5,
+          borderBottomRightRadius: 2.5,
+          overflow: 'hidden'
+        }
+      ]}
+    >
+      {cells.map((cell, index) => (
+        <QuotaFuelChamber
+          key={`${cell.account.providerId}:${cell.window?.id ?? 'none'}:${index}`}
+          cell={cell}
+          index={index}
+          count={cells.length}
+          nowMs={nowMs}
+          showRune={!centerRuneOnly || index === centerIdx}
+        />
+      ))}
     </View>
   )
 }
 
 function QuotaFuelChamber({
-  window: w,
+  cell,
   index,
   count,
-  nowMs
+  nowMs,
+  showRune
 }: {
-  window: QuotaWindowState
+  cell: { account: QuotaProviderData; window: QuotaWindowState | null }
   index: number
   count: number
   nowMs: number
+  showRune: boolean
 }) {
   const scheme = useMobileColorScheme()
   const palette = fuelPalette(scheme)
   const styles = useThemedStyles(stylesSheet)
+  const w = cell.window
+  const roundLeft = index === 0
+  const roundRight = index === count - 1
+  if (!w) {
+    // Account lacks this timeframe: an unknown dim slot keeps the cluster geometry (dash unknown level).
+    return (
+      <View
+        style={[
+          styles.chamber,
+          roundLeft && styles.chamberRoundLeft,
+          roundRight && styles.chamberRoundRight,
+          { width: FUEL_CELL_W, backgroundColor: palette.track, opacity: 0.45 }
+        ]}
+      />
+    )
+  }
   const level = quotaLevelFor(w.usedPercent)
   const isEmpty = level === 'locked'
   const remFuel = Math.max(0, 100 - Math.min(100, w.usedPercent))
@@ -181,8 +226,6 @@ function QuotaFuelChamber({
   const railH = elapsed === null || elapsed <= 0 ? 0 : Math.max(1, elapsed * FUEL_SIZE)
   const countdown = isEmpty ? exhaustedCountdownParts(w.resetsAt, nowMs) : null
   const labelColor = isEmpty ? palette.emptyText : palette.labelInk
-  const roundLeft = index === 0
-  const roundRight = index === count - 1
 
   return (
     <View
@@ -216,11 +259,11 @@ function QuotaFuelChamber({
           ]}
         >
           {level === 'ok' ? (
-            <>
-              {/* C4 depth gradient approximation: okTop(0) - okMid(0.55) - okBot(1), dark to light */}
-              <View style={[styles.fillBand, { height: '55%', backgroundColor: palette.okMid }]} />
-              <View style={[styles.fillBand, { height: '27.5%', backgroundColor: palette.okTop }]} />
-            </>
+            <LinearGradient
+              style={styles.fillGradient}
+              colors={[palette.okTop, palette.okMid, palette.okBot]}
+              locations={[0, 0.55, 1]}
+            />
           ) : null}
           <View
             style={[
@@ -259,7 +302,9 @@ function QuotaFuelChamber({
           </Text>
         </>
       ) : (
-        <Text style={[styles.rune, { color: labelColor }]}>{windowRune(w)}</Text>
+        showRune ? (
+          <Text style={[styles.rune, { color: labelColor }]}>{windowRune(w)}</Text>
+        ) : null
       )}
     </View>
   )
@@ -294,23 +339,6 @@ const stylesSheet = themedStyleSheet((colors) => ({
   chipDetail: { ...type.badge, color: colors.textMuted, flexShrink: 1 },
   row: { gap: spacing.sm, paddingHorizontal: spacing.lg, alignItems: 'center' },
   provider: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  symbolBox: {
-    width: FUEL_SIZE * 1.06,
-    height: FUEL_SIZE,
-    borderWidth: 1,
-    borderColor: colors.borderSubtle,
-    borderRadius: radii.mark,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  symbolText: {
-    color: colors.textMuted,
-    fontFamily: type.code.fontFamily,
-    fontSize: Math.max(7, FUEL_SIZE * 0.45),
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    lineHeight: 11
-  },
   monoblock: { flexDirection: 'row', alignItems: 'flex-end', gap: FUEL_SEAM },
   chamber: {
     height: FUEL_SIZE,
@@ -320,7 +348,8 @@ const stylesSheet = themedStyleSheet((colors) => ({
   chamberRoundLeft: { borderBottomLeftRadius: 2.5 },
   chamberRoundRight: { borderBottomRightRadius: 2.5 },
   fill: { position: 'absolute', left: FUEL_RAIL_W * 0.65, right: 0, bottom: 0 },
-  fillBand: { position: 'absolute', top: 0, left: 0, right: 0 },
+  fillGradient: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  clusters: { flexDirection: 'row', alignItems: 'center', gap: 4.5 },
   meniscus: { position: 'absolute', top: 0, left: 0, right: 0, height: 0.75 },
   rail: {
     position: 'absolute',
