@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect } from 'react'
 import { Alert, Linking, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { MobileQuotaStrip } from '../quota/MobileQuotaStrip'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
 import { OrcaMobileWebShellView } from '../../modules/orca-mobile-web-shell/src/index'
 import { parseMobileWebShellLoadState } from '../../modules/orca-mobile-web-shell/src/load-state'
@@ -372,16 +373,12 @@ export function MobileWebShellScreen({
         hostId={hostId}
         state={state}
         onRetry={() => {
-          if (unreadable) {
-            retryHostSnapshot()
-          }
+          if (unreadable) { retryHostSnapshot() }
           retry()
         }}
         onDiagnostics={() => router.push({ pathname: '/connection-log', params: { hostId } })}
         // Pop one level when possible; fall back to Home on cold deep-link entry.
-        onBackToHosts={() =>
-          void (popShellStack() === 'nothing-to-pop' && openPageRoute('/', true))
-        }
+        onBackToHosts={() => void (popShellStack() === 'nothing-to-pop' && openPageRoute('/', true))}
         downloadProgress={downloadProgress}
         host={snapshot?.host ?? null}
       />
@@ -401,6 +398,8 @@ export function MobileWebShellScreen({
     >
       {/* Keep the notice above the working page so dismissal leaves its document intact. */}
       {banner && <HostRouteNoticeBanner {...banner} onDismiss={dismissBanner} />}
+      {/* Native band above the page: the quota strip stays visible over web-rendered chats. */}
+      <MobileQuotaStrip />
       <OrcaMobileWebShellView
         key={state.sessionId}
         ref={bridge.viewRef}
