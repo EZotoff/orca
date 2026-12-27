@@ -30,6 +30,9 @@ import {
 } from './quota-model'
 import { useQuotaProviders } from './use-quota-providers'
 
+// The status bar's clock band ends ~6dp above the inset edge; overlap that dead space for the dash's tight top.
+const stripTopPad = (topInset: number) => Math.max(topInset - 6, 0)
+
 /** Under the chat top bar on every session screen: one fuel monoblock per provider, codes badge up front. */
 export const MobileQuotaStrip = memo(function MobileQuotaStrip({
   topInset = 0
@@ -50,7 +53,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip({
   if (view.kind === 'unreachable') {
     const at = formatFailureTime(view.atMs)
     return (
-      <View testID="quota-strip" style={[styles.strip, { paddingTop: 3 + topInset }]}>
+      <View testID="quota-strip" style={[styles.strip, { paddingTop: stripTopPad(topInset) }]}>
         <View
           accessible
           accessibilityLabel={t(
@@ -71,7 +74,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip({
   }
   const { snapshot, degraded } = view
   return (
-    <View testID="quota-strip" style={[styles.strip, { paddingTop: 3 + topInset }]}>
+    <View testID="quota-strip" style={[styles.strip, { paddingTop: stripTopPad(topInset) }]}>
       {degraded ? (
         <View style={styles.degraded}>
           <View style={styles.degradedDot} />
