@@ -102,6 +102,8 @@ function formatFailureTime(atMs: number): string {
 function QuotaProviderFuel({ provider, nowMs }: { provider: QuotaProviderData; nowMs: number }) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
+  const scheme = useMobileColorScheme()
+  const palette = fuelPalette(scheme)
   const states = quotaWindowStates(provider.windows)
   const usable = provider.status === 'ok' && states.length > 0
   if (!usable) {
@@ -126,7 +128,19 @@ function QuotaProviderFuel({ provider, nowMs }: { provider: QuotaProviderData; n
           {symbol}
         </Text>
       </View>
-      <View style={styles.monoblock}>
+      {/* One fused silhouette (dash monoblockCellPath): flat 90 tops, rounded outer bottom only;
+          the wrapper carries the track color so the hairline seams read as cuts, not page gaps. */}
+      <View
+        style={[
+          styles.monoblock,
+          {
+            backgroundColor: palette.track,
+            borderBottomLeftRadius: 2.5,
+            borderBottomRightRadius: 2.5,
+            overflow: 'hidden'
+          }
+        ]}
+      >
         {states.map((window, index) => (
           <QuotaFuelChamber
             key={`${window.id}:${index}`}
@@ -202,7 +216,11 @@ function QuotaFuelChamber({
           ]}
         >
           {level === 'ok' ? (
-            <View style={[styles.fillGradientTop, { backgroundColor: palette.okTop }]} />
+            <>
+              {/* C4 depth gradient approximation: okTop(0) - okMid(0.55) - okBot(1), dark to light */}
+              <View style={[styles.fillBand, { height: '55%', backgroundColor: palette.okMid }]} />
+              <View style={[styles.fillBand, { height: '27.5%', backgroundColor: palette.okTop }]} />
+            </>
           ) : null}
           <View
             style={[
@@ -213,7 +231,8 @@ function QuotaFuelChamber({
                     ? palette.warnBright
                     : level === 'danger'
                       ? palette.dangerBright
-                      : palette.okBright
+                      : palette.okBright,
+                opacity: level === 'warn' ? 0.85 : level === 'danger' ? 0.88 : 0.82
               }
             ]}
           />
@@ -300,8 +319,8 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   chamberRoundLeft: { borderBottomLeftRadius: 2.5 },
   chamberRoundRight: { borderBottomRightRadius: 2.5 },
-  fill: { position: 'absolute', left: FUEL_RAIL_W * 0.65, right: FUEL_RAIL_W * 0.65, bottom: 0 },
-  fillGradientTop: { position: 'absolute', top: 0, left: 0, right: 0, height: '55%' },
+  fill: { position: 'absolute', left: FUEL_RAIL_W * 0.65, right: 0, bottom: 0 },
+  fillBand: { position: 'absolute', top: 0, left: 0, right: 0 },
   meniscus: { position: 'absolute', top: 0, left: 0, right: 0, height: 0.75 },
   rail: {
     position: 'absolute',
@@ -319,6 +338,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
     fontSize: RUNE_FONT_SIZE,
     lineHeight: FUEL_SIZE,
     fontWeight: '800',
+    letterSpacing: -0.3,
     fontFamily: type.code.fontFamily
   },
   countValue: {
@@ -328,6 +348,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
     textAlign: 'center',
     lineHeight: FUEL_SIZE / 2,
     fontWeight: '800',
+    letterSpacing: -0.3,
     fontFamily: type.code.fontFamily
   },
   countUnit: {
@@ -337,6 +358,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
     textAlign: 'center',
     lineHeight: FUEL_SIZE / 2,
     fontWeight: '800',
+    letterSpacing: -0.3,
     fontFamily: type.code.fontFamily
   }
 }))
