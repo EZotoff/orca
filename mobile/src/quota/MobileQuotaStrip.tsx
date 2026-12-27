@@ -30,8 +30,8 @@ import {
 } from './quota-model'
 import { useQuotaProviders } from './use-quota-providers'
 
-// The status bar's clock band ends ~6dp above the inset edge; overlap that dead space for the dash's tight top.
-const stripTopPad = (topInset: number) => Math.max(topInset - 6, 0)
+// The status bar's clock band ends ~4dp above the inset edge; overlap that dead space for the dash's tight top.
+const stripTopPad = (topInset: number) => Math.max(topInset - 4, 0)
 
 /** Under the chat top bar on every session screen: one fuel monoblock per provider, codes badge up front. */
 export const MobileQuotaStrip = memo(function MobileQuotaStrip({
