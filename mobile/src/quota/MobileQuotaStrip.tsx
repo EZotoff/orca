@@ -177,11 +177,13 @@ function QuotaFuelChamber({
         roundLeft && styles.chamberRoundLeft,
         roundRight && styles.chamberRoundRight,
         { width: FUEL_CELL_W, opacity: w.suppressed ? 0.22 : 1 },
-        isEmpty && {
-          backgroundColor: palette.emptyBg,
-          borderWidth: 0.65,
-          borderColor: palette.emptyBorder
-        }
+        isEmpty
+          ? {
+              backgroundColor: palette.emptyBg,
+              borderWidth: 0.65,
+              borderColor: palette.emptyBorder
+            }
+          : { backgroundColor: palette.track }
       ]}
     >
       {!isEmpty ? (
@@ -199,6 +201,9 @@ function QuotaFuelChamber({
             }
           ]}
         >
+          {level === 'ok' ? (
+            <View style={[styles.fillGradientTop, { backgroundColor: palette.okTop }]} />
+          ) : null}
           <View
             style={[
               styles.meniscus,
@@ -291,12 +296,12 @@ const stylesSheet = themedStyleSheet((colors) => ({
   chamber: {
     height: FUEL_SIZE,
     justifyContent: 'flex-end',
-    overflow: 'hidden',
-    backgroundColor: colors.translucentFill
+    overflow: 'hidden'
   },
   chamberRoundLeft: { borderBottomLeftRadius: 2.5 },
   chamberRoundRight: { borderBottomRightRadius: 2.5 },
   fill: { position: 'absolute', left: FUEL_RAIL_W * 0.65, right: FUEL_RAIL_W * 0.65, bottom: 0 },
+  fillGradientTop: { position: 'absolute', top: 0, left: 0, right: 0, height: '55%' },
   meniscus: { position: 'absolute', top: 0, left: 0, right: 0, height: 0.75 },
   rail: {
     position: 'absolute',
