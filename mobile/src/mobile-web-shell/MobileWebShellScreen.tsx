@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { Alert, Linking, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MobileQuotaStrip } from '../quota/MobileQuotaStrip'
+import { createShellPageOpener } from './shell-page-opener'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
 import { OrcaMobileWebShellView } from '../../modules/orca-mobile-web-shell/src/index'
 import { parseMobileWebShellLoadState } from '../../modules/orca-mobile-web-shell/src/load-state'
@@ -40,14 +41,11 @@ import { useShellBanner } from './session/use-shell-update-check'
 import { useShellPageStorageRefresh } from './page-storage/use-shell-page-storage-refresh'
 import { usePageHostSnapshot } from './host-gates/use-page-host-snapshot'
 import { useReportedHostAreaServing } from './host-gates/host-area-serving'
-import { isHostRouteOf } from './routing/page-route-policy'
 import {
   recordShellPageFault,
   useOfferPageCrashOnFailure
 } from './diagnostics/shell-page-fault-record'
 import { usePeerBoundPageRoute } from './routing/use-peer-bound-page-route'
-import { isStandaloneSessionHref } from '../navigation/host-stack-navigation'
-import { nativeSessionReturn, nativeStackReturn } from './routing/native-stack-return'
 import { useResponsiveLayout } from '../layout/responsive-layout'
 import {
   isBridgeHostFileVerb,
@@ -147,12 +145,15 @@ export function MobileWebShellScreen({
   // One slot for the failed-update and route notices; the banner and the page's top inset read the same value.
   const [banner, dismissBanner] = useShellBanner(noticeSlot, UPDATE_NOTICE_MESSAGE, notice)
   const noticeShown = banner !== null
+  // The quota band replaces the page's own status-bar padding while it renders: measured, never hardcoded.
+  const [quotaBandHeight, setQuotaBandHeight] = useState(0)
+  const topCovered = noticeShown || quotaBandHeight > 0
   // Edge-to-edge disables adjustResize and zeroes WebView IME insets, so visualViewport never shrinks; publish native keyboard height to the page.
   const keyboardInset = Math.max(0, useKeyboardOcclusion())
   const pageFold = usePageFoldDivision()
   const pageInsets = pageSafeAreaInsets({
     insets: pageFold.safeAreaInsets,
-    topCovered: noticeShown
+    topCovered
   })
   const readySessionId = state.kind === 'ready' ? state.sessionId : null
   const keyRail = useShellKeyRail({ sessionId: readySessionId, overlay, routeGrants })
@@ -192,51 +193,17 @@ export function MobileWebShellScreen({
     })
   }
 
-  // Push so Back reveals the mounted page without downloading or handshaking again, unless the page replaced itself.
-  const openPageRoute = (href: string, replace = false) => {
-    if (overlay) {
-      return void router.replace(href)
-    }
-    // Return to an existing screen rather than pushing a duplicate over the live one.
-    const rootState = navigationContainer.getRootState()
-    // A pane request goes to the session's existing entry, whose spent paneKey no longer equals the href's.
-    const session = rootState ? nativeSessionReturn(rootState, href) : null
-    if (session) {
-      const { target, source, count, routeKey, params } = session
-      if (count > 0) {
-        navigation.dispatch({ type: 'POP', payload: { count }, target, source })
-      }
-      navigation.dispatch({
-        type: 'SET_PARAMS',
-        target,
-        source: routeKey,
-        payload: { params }
-      })
-      return
-    }
-    const onStack = rootState ? nativeStackReturn(rootState, href) : null
-    if (onStack === 'current') {
-      return
-    }
-    if (onStack) {
-      navigation.dispatch({
-        type: 'POP',
-        payload: { count: onStack.count },
-        target: onStack.target,
-        source: onStack.source
-      })
-      return
-    }
-    // Host exits preserve notice params and replace cold deep links at either width.
-    if (isHostRouteOf(href, hostId)) {
-      router.dismissTo(href)
-      return
-    }
-    // A standalone session takes the host list's place, so Back leaves the host.
-    return void (replace || isStandaloneSessionHref(href)
-      ? router.replace(href)
-      : router.push(href))
-  }
+  const { openPageRoute } = useMemo(
+    () =>
+      createShellPageOpener({
+        overlay,
+        router,
+        navigation,
+        navigationContainer,
+        hostId
+      }),
+    [overlay, router, navigation, navigationContainer, hostId]
+  )
   useOfferPageCrashOnFailure(state)
   const openTarget = usePageOpenTarget({
     route,
@@ -402,8 +369,14 @@ export function MobileWebShellScreen({
     >
       {/* Keep the notice above the working page so dismissal leaves its document intact. */}
       {banner && <HostRouteNoticeBanner {...banner} onDismiss={dismissBanner} />}
-      {/* Quota band above the page; it pads the status-bar inset itself and collapses when hidden. */}
-      <MobileQuotaStrip topInset={banner ? 0 : insets.top} />
+      {/* Quota band above the page; it pads the status-bar inset itself and collapses when hidden,
+          and its measured height flips the page's topCovered so the page drops its own padding. */}
+      <View
+        testID="quota-strip-band"
+        onLayout={(event) => setQuotaBandHeight(event.nativeEvent.layout.height)}
+      >
+        <MobileQuotaStrip topInset={banner ? 0 : insets.top} />
+      </View>
       <OrcaMobileWebShellView
         key={state.sessionId}
         ref={bridge.viewRef}

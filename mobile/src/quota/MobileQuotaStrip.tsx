@@ -46,7 +46,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip({
   if (view.kind === 'unreachable') {
     const at = formatFailureTime(view.atMs)
     return (
-      <View style={[styles.strip, { paddingTop: 3 + topInset }]}>
+      <View testID="quota-strip" style={[styles.strip, { paddingTop: 3 + topInset }]}>
         <View
           accessible
           accessibilityLabel={t(
@@ -67,7 +67,7 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip({
   }
   const { snapshot, degraded } = view
   return (
-    <View style={[styles.strip, { paddingTop: 3 + topInset }]}>
+    <View testID="quota-strip" style={[styles.strip, { paddingTop: 3 + topInset }]}>
       {degraded ? (
         <View style={styles.degraded}>
           <View style={styles.degradedDot} />
