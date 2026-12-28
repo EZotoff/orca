@@ -10685,6 +10685,8 @@
     }
   },
   "quotaStrip": {
+    "accountsCount": "{{count}} accounts",
+    "closeTelemetry": "Close quota details",
     "degraded": "stale",
     "providerA11y": "{{name}} quota: {{windows}}",
     "unreachable": "unreachable",

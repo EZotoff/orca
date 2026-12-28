@@ -16,9 +16,14 @@ const endpoint = vi.hoisted(() => ({ current: 'https://dash.example:4300' }))
 vi.mock('react-native', () => ({
   View: 'View',
   Text: 'Text',
-  ScrollView: 'ScrollView'
+  ScrollView: 'ScrollView',
+  Pressable: 'Pressable',
+  Modal: 'Modal',
+  Image: 'Image'
 }))
-vi.mock('lucide-react-native', () => ({ Gauge: 'Gauge' }))
+vi.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }))
+vi.mock('react-native-svg', () => ({ default: 'Svg', Path: 'Path' }))
+vi.mock('lucide-react-native', () => ({ Gauge: 'Gauge', X: 'X' }))
 vi.mock('./use-quota-providers', () => ({ useQuotaProviders: () => hookState.current }))
 vi.mock('./quota-endpoint-preference', () => ({
   quotaEndpointBaseUrlPreference: { useValue: () => endpoint.current }
@@ -43,9 +48,10 @@ vi.mock('../theme/use-mobile-color-scheme', () => ({
   useMobileColors: () => ({ statusAmber: '#eab308' })
 }))
 vi.mock('../theme/mobile-theme', () => ({
-  radii: { mark: 4 },
+  feedback: { pressedOpacity: 0.7, disabledOpacity: 0.4 },
+  radii: { mark: 4, pill: 999, surface: 16 },
   spacing: { xxs: 2, xs: 4, sm: 8, md: 12, lg: 16 },
-  type: { badge: {}, code: { fontFamily: 'monospace' } }
+  type: { badge: {}, sectionHeader: {}, code: { fontFamily: 'monospace' } }
 }))
 
 import { MobileQuotaStrip } from './MobileQuotaStrip'
@@ -96,4 +102,141 @@ it('renders nothing while the endpoint is unconfigured', () => {
 
 it('renders nothing before the first fetch settles', () => {
   expect(renderStrip()).toBeNull()
+})
+
+it('keeps idle chambers free of burn overlays and renders wake + thermal meniscus on active burn', () => {
+  const nowMs = 1_800_000_000_000
+  hookState.current = {
+    snapshot: {
+      providers: [
+        {
+          providerId: 'idle-prov',
+          name: 'Idle Provider',
+          symbol: 'ID',
+          status: 'ok',
+          windows: [
+            {
+              id: '5h',
+              shortLabel: '5H',
+              label: '5-hour',
+              usedPercent: 30,
+              resetsAt: nowMs + 3_600_000
+            }
+          ]
+        },
+        {
+          providerId: 'hot-prov',
+          name: 'Hot Provider',
+          symbol: 'HT',
+          status: 'ok',
+          windows: [
+            {
+              id: '5h',
+              shortLabel: '5H',
+              label: '5-hour',
+              usedPercent: 80,
+              resetsAt: nowMs + 3 * 3_600_000,
+              burn: {
+                deltaLookbackPct: 16,
+                lookbackMinutes: 30,
+                ratePerHourPct: 32,
+                paceRatio: 2.1,
+                etaEmptyMs: nowMs + 35 * 60_000,
+                heat: 'critical',
+                wakeHeat: 'critical',
+                sparkRemainingPct: [60, 56, 52, 48, 44, 40, 36, 32, 28, 25, 22, 20]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    degraded: false,
+    fetchedAtMs: nowMs,
+    failure: null
+  }
+  renderStrip()
+  if (!renderer) {
+    throw new Error('strip did not render')
+  }
+  expect(renderer.root.findAllByProps({ testID: 'quota-drain-wake' })).toHaveLength(1)
+  const critMeniscus = renderer.root.findAllByProps({ testID: 'quota-meniscus-critical' })
+  expect(critMeniscus).toHaveLength(1)
+  // Warn/danger liquid body uses pure #ffffff core contrast on critical meniscus.
+  const coreStyles = critMeniscus[0]
+    .findAll((node) => String(node.type) === 'View')
+    .map((node) => JSON.stringify(node.props.style))
+    .join(' ')
+  expect(coreStyles).toContain('#ffffff')
+})
+
+it('opens the modal telemetry pill on provider tap and closes on re-tap or dismiss', () => {
+  const nowMs = 1_800_000_000_000
+  hookState.current = {
+    snapshot: {
+      providers: [
+        {
+          providerId: 'agy',
+          name: 'Antigravity',
+          symbol: 'AG',
+          status: 'ok',
+          windows: [
+            {
+              id: '5h',
+              shortLabel: '5H',
+              label: '5-hour',
+              usedPercent: 50,
+              resetsAt: nowMs + 3 * 3_600_000,
+              burn: {
+                deltaLookbackPct: 12,
+                lookbackMinutes: 30,
+                ratePerHourPct: 24,
+                paceRatio: 1.5,
+                etaEmptyMs: nowMs + 45 * 60_000,
+                heat: 'hot',
+                wakeHeat: 'hot',
+                sparkRemainingPct: [80, 78, 74, 70, 68, 66, 62, 60, 58, 55, 52, 50]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    degraded: false,
+    fetchedAtMs: nowMs,
+    failure: null
+  }
+  renderStrip()
+  if (!renderer) {
+    throw new Error('strip did not render')
+  }
+  expect(renderer.root.findAllByProps({ testID: 'quota-telemetry-pill' })).toHaveLength(0)
+
+  const providerButton = renderer.root.findByProps({ testID: 'quota-provider-agy' })
+  act(() => {
+    providerButton.props.onPress()
+  })
+
+  expect(renderer.root.findAllByProps({ testID: 'quota-telemetry-pill' })).toHaveLength(1)
+  expect(renderer.root.findAllByProps({ testID: 'quota-telemetry-sparkline' })).toHaveLength(1)
+  const openJson = JSON.stringify(renderer.toJSON())
+  expect(openJson).toContain('Antigravity')
+  expect(openJson).toContain('Δ30m -12% · 24%/h')
+  expect(openJson).toContain('Empty in ~45m · 2h 15m before reset')
+
+  // Tapping the same provider again toggles it closed.
+  act(() => {
+    providerButton.props.onPress()
+  })
+  expect(renderer.root.findAllByProps({ testID: 'quota-telemetry-pill' })).toHaveLength(0)
+
+  // Re-open and close via close button.
+  act(() => {
+    providerButton.props.onPress()
+  })
+  const closeButton = renderer.root.findByProps({ testID: 'quota-telemetry-close' })
+  act(() => {
+    closeButton.props.onPress()
+  })
+  expect(renderer.root.findAllByProps({ testID: 'quota-telemetry-pill' })).toHaveLength(0)
 })
