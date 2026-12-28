@@ -32,8 +32,6 @@ export type QuotaRunwayVerdict = {
   tone: QuotaRunwayTone
 }
 
-const QUOTA_BURN_HEATS = new Set<QuotaBurnHeat>(['idle', 'cruise', 'hot', 'critical'])
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
@@ -43,7 +41,7 @@ function finiteNumberOrNull(value: unknown): number | null {
 }
 
 function isQuotaBurnHeat(value: unknown): value is QuotaBurnHeat {
-  return typeof value === 'string' && QUOTA_BURN_HEATS.has(value as QuotaBurnHeat)
+  return value === 'idle' || value === 'cruise' || value === 'hot' || value === 'critical'
 }
 
 /** Validates optional window.burn at the network boundary; returns null when missing or malformed. */

@@ -31,7 +31,7 @@ export function QuotaFuelMonoblock({
   nowMs,
   centerRuneOnly
 }: {
-  cells: Array<{ account: QuotaProviderData; window: QuotaWindowState | null }>
+  cells: { account: QuotaProviderData; window: QuotaWindowState | null }[]
   nowMs: number
   centerRuneOnly: boolean
 }) {
@@ -115,7 +115,7 @@ function QuotaFuelChamber({
   const elapsed = remaining === null ? null : 1 - remaining
   const railH = elapsed === null || elapsed <= 0 ? 0 : Math.max(1, elapsed * FUEL_SIZE)
   const countdown = isEmpty ? exhaustedCountdownParts(w.resetsAt, nowMs) : null
-  const labelColor = isEmpty ? palette.emptyText : palette.labelInk
+  const labelColor = isEmpty ? palette.emptyInk : palette.labelInk
 
   return (
     <View

@@ -23,7 +23,7 @@ export type FuelPalette = {
   clock: string
   emptyBg: string
   emptyBorder: string
-  emptyText: string
+  emptyInk: string
   track: string
   okTop: string
   okMid: string
@@ -43,7 +43,7 @@ const FUEL_DARK: FuelPalette = {
   clock: 'rgba(246, 248, 255, 0.96)',
   emptyBg: '#121018',
   emptyBorder: '#6e3538',
-  emptyText: '#ff9a9a',
+  emptyInk: '#ff9a9a',
   track: '#161826',
   okTop: '#093830',
   okMid: '#0d4e43',
@@ -86,7 +86,7 @@ const FUEL_LIGHT: FuelPalette = {
   clock: 'rgba(30, 41, 59, 0.92)',
   emptyBg: '#f4ecee',
   emptyBorder: '#b86c70',
-  emptyText: '#9e2d33',
+  emptyInk: '#9e2d33',
   track: '#e6e9f2',
   okTop: '#0a6654',
   okMid: '#0f7e68',

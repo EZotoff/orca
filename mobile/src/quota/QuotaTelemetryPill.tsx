@@ -141,7 +141,7 @@ function QuotaTelemetryWindowRow({
   const verdictColor = runwayToneColor(verdict.tone, palette, colors.textSecondary)
   const remColor =
     level === 'locked'
-      ? palette.emptyText
+      ? palette.emptyInk
       : level === 'danger'
         ? palette.danger
         : level === 'warn'
@@ -204,7 +204,7 @@ function runwayToneColor(tone: QuotaRunwayTone, palette: FuelPalette, idleColor:
     return palette.okBright
   }
   if (tone === 'locked') {
-    return palette.emptyText
+    return palette.emptyInk
   }
   return idleColor
 }
@@ -222,7 +222,7 @@ function sparkBarColor(window: QuotaWindowState, palette: FuelPalette): string {
   }
   const level = quotaLevelFor(window.usedPercent)
   if (level === 'locked') {
-    return palette.emptyText
+    return palette.emptyInk
   }
   if (level === 'danger') {
     return palette.danger

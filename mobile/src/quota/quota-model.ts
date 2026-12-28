@@ -2,17 +2,12 @@ import { parseQuotaWindowBurn, type QuotaWindowBurn } from './quota-burn-model'
 
 export {
   computeDrainWake,
-  formatBurnDelta,
-  formatBurnRate,
   formatBurnSummary,
-  formatLookbackLabel,
   formatRunwayVerdict,
   meniscusHeatFor,
   parseQuotaWindowBurn,
-  type DrainWakeGeometry,
   type QuotaBurnHeat,
   type QuotaRunwayTone,
-  type QuotaRunwayVerdict,
   type QuotaWindowBurn
 } from './quota-burn-model'
 
@@ -66,28 +61,6 @@ function windowRank(id: string): number {
 /** Shortest window first; unknown ids keep their relative order after the known ones. */
 export function sortQuotaWindows(windows: QuotaWindowData[]): QuotaWindowData[] {
   return [...windows].sort((a, b) => windowRank(a.id) - windowRank(b.id))
-}
-
-/** Hours until a used-up window resets: "14h" or "<1h"; null when unknown or already past. */
-export function exhaustedHoursLabel(resetsAt: number | null, nowMs: number): string | null {
-  if (resetsAt === null) {
-    return null
-  }
-  const deltaMs = resetsAt - nowMs
-  if (deltaMs <= 0) {
-    return null
-  }
-  if (deltaMs <= 3_600_000) {
-    return '<1h'
-  }
-  return `${Math.ceil(deltaMs / 3_600_000)}h`
-}
-
-export function windowDisplayLabel(window: QuotaWindowData, nowMs: number): string {
-  if (window.usedPercent >= 100) {
-    return exhaustedHoursLabel(window.resetsAt, nowMs) ?? window.shortLabel
-  }
-  return window.shortLabel
 }
 
 /** Window duration (ms) by id — drives the left-wall elapsed reset rail. */
