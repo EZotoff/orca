@@ -163,9 +163,24 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
     (url) => url.origin !== origin,
     (route) => route.abort()
   )
+  if (scenario.quotaStripFixture === true) {
+    // Answer the page strip's own quota fetch with the captured fixture body; CORS headers admit the cross-origin page.
+    const quotaFixture = JSON.parse(
+      await readFile(join(projectDir, 'config/scripts/mobile-web-app/session/quota-strip-fixture.json'), 'utf8')
+    )
+    await page.route('**/api/quotas', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(quotaFixture)
+      })
+    )
+  }
 
   const pageLog = []
   const rpcLog = []
+  let readyStorageKeys = null
   page.on('console', (message) => pageLog.push(`[${message.type()}] ${message.text()}`))
   const fault = Promise.withResolvers()
   page.on('pageerror', (error) => fault.reject(error))
@@ -346,6 +361,7 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
   await page.exposeBinding('postToMockShell', (_source, json) => {
     const frame = JSON.parse(json)
     if (frame.type === 'ready') {
+      readyStorageKeys = frame.storageKeys ?? null
       return post(init)
     }
     if (frame.type === 'request' || frame.type === 'subscribe') {
@@ -384,6 +400,34 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
           }
         })
         await settle()
+        if (scenario.quotaStripFixture === true) {
+          if (readyStorageKeys === null || !readyStorageKeys.includes('orca:quota:endpointBaseUrl')) {
+            throw new Error(
+              `the page ready frame did not declare orca:quota:endpointBaseUrl (declared: ${JSON.stringify(readyStorageKeys)})`
+            )
+          }
+          // The regression unmounted the strip ~174ms after its first publish, so the persistence
+          // window below is time under test, not a settle delay.
+          const strip = page.locator('[data-testid="quota-strip"]')
+          await strip.waitFor({ state: 'visible', timeout: 15_000 })
+          if (artifactsDir) {
+            await page
+              .screenshot({ path: join(artifactsDir, `${scenario.id}-quota-strip.png`), timeout: 5_000 })
+              .catch(() => undefined)
+          }
+          await page.waitForTimeout(11_000)
+          if (!(await strip.isVisible())) {
+            throw new Error('the quota strip unmounted after the session settled')
+          }
+          if (artifactsDir) {
+            await page
+              .screenshot({
+                path: join(artifactsDir, `${scenario.id}-quota-strip-after-11s.png`),
+                timeout: 5_000
+              })
+              .catch(() => undefined)
+          }
+        }
       })(),
       fault.promise
     ])
