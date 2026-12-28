@@ -1,0 +1,106 @@
+{
+  "ok": true,
+  "providers": [
+    {
+      "providerId": "zai-coding-plan",
+      "name": "sample-30236765",
+      "symbol": "Z",
+      "icon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUAAAAEGCAYAAAAUkUzbAAAACXBIWXMAABYlAAAWJQFJUiTwAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAHWcSURBVHgB7b1Ll13HcSYaUQ",
+      "windows": [
+        {
+          "id": "monthly",
+          "shortLabel": "MO",
+          "label": "Monthly tools",
+          "usedPercent": 0,
+          "resetsAtMs": 1799944411148.7563
+        },
+        {
+          "id": "5h",
+          "shortLabel": "5H",
+          "label": "5-hour rolling",
+          "usedPercent": 100,
+          "resetsAtMs": 1798403971148.7563
+        }
+      ],
+      "status": "ok",
+      "configured": true,
+      "subscription": "indistinguishable",
+      "lastSuccessAtMs": 1798292886569,
+      "fetchedAtMs": 1798292886569,
+      "visibility": {
+        "mode": "manual",
+        "visible": true
+      }
+    },
+    {
+      "providerId": "agy",
+      "name": "Antigravity",
+      "symbol": "AG",
+      "icon": "data:image/x-icon;base64,AAABAAMAEBAAAAEAIABoBAAANgAAACAgAAABACAAqBAAAJ4EAAAwMAAAAQAgAKglAABGFQAAKAAAABAAAAAgAAAAAQAgAAAAAABABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "windows": [
+        {
+          "id": "weekly",
+          "shortLabel": "WK",
+          "label": "Weekly",
+          "usedPercent": 0,
+          "resetsAtMs": 1798742011148.7563
+        },
+        {
+          "id": "5h",
+          "shortLabel": "5H",
+          "label": "5-hour rolling",
+          "usedPercent": 0,
+          "resetsAtMs": 1798405771148.7563
+        }
+      ],
+      "status": "ok",
+      "configured": true,
+      "subscription": "indistinguishable",
+      "lastSuccessAtMs": 1798292886569,
+      "fetchedAtMs": 1798292886569,
+      "visibility": {
+        "mode": "manual",
+        "visible": true
+      }
+    },
+    {
+      "providerId": "opencode-go",
+      "name": "sample-4b251d5d",
+      "symbol": "GO",
+      "icon": "data:image/vnd.microsoft.icon;base64,AAABAAMAMDAAAAEAIACoJQAANgAAACAgAAABACAAqBAAAN4lAAAQEAAAAQAgAGgEAACGNgAAKAAAADAAAABgAAAAAQAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "windows": [
+        {
+          "id": "5h",
+          "shortLabel": "5H",
+          "label": "5-hour rolling",
+          "usedPercent": 0,
+          "resetsAtMs": 1798405771148.7563
+        },
+        {
+          "id": "weekly",
+          "shortLabel": "WK",
+          "label": "Weekly",
+          "usedPercent": 0,
+          "resetsAtMs": 1798742011148.7563
+        },
+        {
+          "id": "monthly",
+          "shortLabel": "MO",
+          "label": "Monthly",
+          "usedPercent": 100,
+          "resetsAtMs": 1798403971148.7563
+        }
+      ],
+      "status": "ok",
+      "configured": true,
+      "subscription": "indistinguishable",
+      "lastSuccessAtMs": 1798215366433,
+      "fetchedAtMs": 1798215366433,
+      "visibility": {
+        "mode": "manual",
+        "visible": true
+      }
+    }
+  ],
+  "serverNowMs": 1798292890616
+}

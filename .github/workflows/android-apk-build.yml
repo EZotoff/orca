@@ -1,0 +1,151 @@
+name: Android APK Build
+
+# Fork-owned sideload release APK gate: mirrors the prebuild + gradle steps of the repo's own
+# mobile-android-release.yml, signed with the fork key when secrets exist and the debug key otherwise.
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  apk-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # upload-artifact publishes through the Actions API.
+      actions: write
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      # On pull_request this is the merge ref; on workflow_dispatch, the dispatched branch.
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Install mobile dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Expo prebuild
+        run: npx expo prebuild --platform android --no-install
+
+      # The only step that reads signing secrets. Without them the release APK keeps the debug key,
+      # so upstream-style pull requests without secrets still compile.
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ] || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEYSTORE_PASSWORD:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "Release signing secrets are not configured; the release APK keeps the debug signing key."
+            exit 0
+          fi
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/fork-release.keystore"
+          {
+            echo "ORCA_ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/fork-release.keystore"
+            echo "ORCA_ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ORCA_ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ORCA_ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+            echo "ORCA_ANDROID_REQUIRE_RELEASE_SIGNING=true"
+          } >> "$GITHUB_ENV"
+          echo "Release signing configured from repository secrets."
+
+      # Expo's default 512 MiB metaspace was exhausted during native compilation.
+      - name: Gradle assembleRelease
+        run: |
+          cd android && ./gradlew assembleRelease --parallel --build-cache \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+
+      - name: Remove release keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/fork-release.keystore"
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: orca-mobile-release-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+  # Debug variant for logcat capture: RN release builds silence console.log, so the [quota]
+  # diagnostics are only visible from a debug build, and one with the JS bundle so it runs standalone.
+  apk-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: write
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Install mobile dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Expo prebuild
+        run: npx expo prebuild --platform android --no-install
+
+      # Debug builds skip JS bundling by default; bundling makes the APK runnable standalone.
+      - name: Bundle JS into the debug variant
+        run: |
+          sed -i 's|^ *// debuggableVariants = .*|    debuggableVariants = []|' android/app/build.gradle
+          grep -n 'debuggableVariants' android/app/build.gradle
+
+      - name: Gradle assembleDebug
+        run: |
+          cd android && ./gradlew assembleDebug --parallel --build-cache \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: orca-mobile-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
