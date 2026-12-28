@@ -198,5 +198,7 @@ export type BridgeHost = {
   sendConnectorReturn: (link: ConnectorLinkDeepLink) => boolean
   // Transfer the session’s Back state on client-driven host rebuild; the mounted page never reclaims it. Ending sessions simply discard it.
   readSessionBack: () => BridgeSessionBack
+  /** Whether the page's ready declared it reads this storage key; false for older pages. */
+  pageReadsStorageKey: (key: string) => boolean
   dispose: () => void
 }

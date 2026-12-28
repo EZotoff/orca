@@ -17,6 +17,9 @@
  */
 const CLOSED_BOT_GROUP_THREADS_PREFIX = 'orca:closedBotGroupThreads:'
 
+/** The quota strip's endpoint, read by the session page's own strip under the chat header. */
+export const QUOTA_ENDPOINT_STORAGE_KEY = 'orca:quota:endpointBaseUrl'
+
 export const TERMINAL_SHORTCUT_STORAGE_KEYS = [
   'orca:terminal-accessory-layout',
   'orca:custom-accessory-keys'
@@ -85,8 +88,7 @@ export const PAGE_STORAGE_EXACT_KEYS = [
   'orca:hiddenTaskSources',
   /** Bot groups whose Items list was left on Everywhere. */
   'orca:botGroupItemsEverywhere',
-  /** The quota strip's endpoint, read by the session page's own strip under the chat header. */
-  'orca:quota:endpointBaseUrl'
+  QUOTA_ENDPOINT_STORAGE_KEY
 ] as const
 
 /**
@@ -109,7 +111,7 @@ export const NEGOTIATED_PAGE_STORAGE_KEYS = [
   'orca:nativeChat:recentMentions',
   'orca:hiddenTaskSources',
   'orca:botGroupItemsEverywhere',
-  'orca:quota:endpointBaseUrl',
+  QUOTA_ENDPOINT_STORAGE_KEY,
   CLOSED_BOT_GROUP_THREADS_PREFIX
 ] as const
 

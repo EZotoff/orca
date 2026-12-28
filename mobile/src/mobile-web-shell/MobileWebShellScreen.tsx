@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MobileQuotaStrip } from '../quota/MobileQuotaStrip'
 import { createShellPageOpener } from './shell-page-opener'
 import { isSessionShellRoute } from './routing/shell-screen-route'
+import { QUOTA_ENDPOINT_STORAGE_KEY } from './page-storage/page-storage-keys'
 import { useNavigation, useNavigationContainerRef, useRouter } from 'expo-router'
 import { OrcaMobileWebShellView } from '../../modules/orca-mobile-web-shell/src/index'
 import { parseMobileWebShellLoadState } from '../../modules/orca-mobile-web-shell/src/load-state'
@@ -148,7 +149,9 @@ export function MobileWebShellScreen({
   const noticeShown = banner !== null
   // The quota band replaces the page's own status-bar padding while it renders: measured, never hardcoded.
   const [quotaBandHeight, setQuotaBandHeight] = useState(0)
-  const topCovered = noticeShown || quotaBandHeight > 0
+  // A page built with the session strip declares the quota endpoint; its strip then replaces the band on session pages.
+  const [quotaStripInPage, setQuotaStripInPage] = useState(false)
+  const topCovered = noticeShown || (!quotaStripInPage && quotaBandHeight > 0)
   // Edge-to-edge disables adjustResize and zeroes WebView IME insets, so visualViewport never shrinks; publish native keyboard height to the page.
   const keyboardInset = Math.max(0, useKeyboardOcclusion())
   const pageFold = usePageFoldDivision()
@@ -293,6 +296,19 @@ export function MobileWebShellScreen({
     onBinaryFramesDropped: reportDroppedBinaryFrames
   })
 
+  useEffect(() => {
+    const sessionPage =
+      isSessionShellRoute(route.pathname) ||
+      (openTarget.pageLocation !== null && isSessionShellRoute(openTarget.pageLocation))
+    setQuotaStripInPage(bridge.pageReadsStorageKey(QUOTA_ENDPOINT_STORAGE_KEY) && sessionPage)
+  }, [
+    bridge.pageReadsStorageKey,
+    openTarget.pageLocation,
+    pageReady,
+    readySessionId,
+    route.pathname
+  ])
+
   // paneKey changes keep the session mounted; the host deduplicates routes and preserves in-flight frames.
   useShellPageStorageRefresh(refreshStorage, bridge.publishStorage)
   useEffect(() => bridge.publishRoute(pageRoute), [bridge.publishRoute, pageRoute])
@@ -372,8 +388,8 @@ export function MobileWebShellScreen({
       {banner && <HostRouteNoticeBanner {...banner} onDismiss={dismissBanner} />}
       {/* Quota band above the page; it pads the status-bar inset itself and collapses when hidden,
           and its measured height flips the page's topCovered so the page drops its own padding.
-          Session pages draw their own strip under the chat header, so a band here would duplicate it. */}
-      {!isSessionShellRoute(route.pathname) && (
+          A page that draws its own session strip under the chat header replaces the band there. */}
+      {!quotaStripInPage && (
         <View
           testID="quota-strip-band"
           onLayout={(event) => setQuotaBandHeight(event.nativeEvent.layout.height)}

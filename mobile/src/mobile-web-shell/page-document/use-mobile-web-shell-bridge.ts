@@ -87,6 +87,8 @@ export type MobileWebShellBridgeView = {
   readonly sendBack: () => boolean
   /** Hands the mounted host one "Open Orca" connector return link. False with no host or an older page. */
   readonly sendConnectorReturn: (link: ConnectorLinkDeepLink) => boolean
+  /** Whether the mounted page's ready declared it reads this storage key; false for older pages. */
+  readonly pageReadsStorageKey: (key: string) => boolean
 }
 
 export type MobileWebShellBridgeArgs = {
@@ -284,7 +286,8 @@ export function useMobileWebShellBridge(args: MobileWebShellBridgeArgs): MobileW
           sendTerminalKey: (key: BridgeTerminalKeyId, inputOwner?: string) =>
             current()?.sendTerminalKey(key, inputOwner) ?? false,
           sendConnectorReturn: (link: ConnectorLinkDeepLink) =>
-            current()?.sendConnectorReturn(link) ?? false
+            current()?.sendConnectorReturn(link) ?? false,
+          pageReadsStorageKey: (key: string) => current()?.pageReadsStorageKey(key) ?? false
         }
       }),
     [buildId, client, sessionId, snapshot]

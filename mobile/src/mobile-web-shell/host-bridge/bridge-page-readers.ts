@@ -1,6 +1,10 @@
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../src/shared/execution-host/execution-host'
 import type { BridgeHostRoute } from './bridge-host-route'
-import { pageStorageForReader, type PageStorageForInit } from '../page-storage/page-storage-keys'
+import {
+  pageReadsStorageKey,
+  pageStorageForReader,
+  type PageStorageForInit
+} from '../page-storage/page-storage-keys'
 import type { BridgeSessionBack } from './bridge-host-back'
 import { parseMobileSessionAccessTarget } from '../../session/mobile-session-item-target'
 import type { BridgeClientMessage } from '../bridge/protocol/bridge-envelope'
@@ -47,6 +51,8 @@ export class BridgePageReaders {
     this.relayedGroups = established ? previous?.relayedGroupRooms === true : undefined
     this.workspacePeers = established ? previous?.workspacePeerRoutes === true : undefined
   }
+
+  readonly readsStorageKey = (key: string): boolean => pageReadsStorageKey(key, this.storageKeys)
 
   ready(message: Extract<BridgeClientMessage, { type: 'ready' }>): void {
     this.storageKeys = message.storageKeys ?? null

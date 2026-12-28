@@ -345,6 +345,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
       ...connectorReturn.retained(),
       ...terminalKeyRail.retained()
     }),
+    pageReadsStorageKey: pageReaders.readsStorageKey,
     dispose
   }
 }

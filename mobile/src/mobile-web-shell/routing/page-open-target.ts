@@ -52,6 +52,8 @@ export function usePageOpenTarget(args: {
   onRouteParamClear?: (param: BridgeClearableRouteParam, value: string) => void
 }): {
   pageRoute: BridgeInitRoute
+  /** The page's reported location inside its document, null until it reports one. */
+  pageLocation: string | null
   /** Keeps where the page is, and returns it without its spent open intent. */
   recordLocation: (href: string, trail?: string[]) => string
   /** Lost on screen, a page may have been failed by a screen on its stack, so the next one starts without it. */
@@ -128,6 +130,7 @@ export function usePageOpenTarget(args: {
 
   return {
     pageRoute,
+    pageLocation: located !== null && located.sessionId === sessionId ? located.href : null,
     recordLocation: (rawHref, reportedTrail) => {
       const href = stripOpenIntentParam(rawHref)
       recordPageSession(href)
