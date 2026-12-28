@@ -37,6 +37,8 @@ export type DaemonEndpointIdentity = {
   providerRelayTypedDialogs?: true
   /** Bounds start-only / unendable detached relay work groups by the detached cap. */
   providerRelayUnendableCap?: true
+  /** Answers `relayClose` with a negotiated close receipt when the request asks for one. */
+  providerRelayCloseReceipt?: true
   /** Honors `shellStartupArgs` and interactive startup-command readiness barrier on `createOrAttach`. */
   shellStartupPlan?: true
   /** Windows: daemon owns its kill-on-close host job through a releasable handle for live handover. */

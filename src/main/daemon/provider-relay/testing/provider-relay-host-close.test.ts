@@ -136,7 +136,7 @@ describe('ProviderRelayHost.close', () => {
     const { relayId } = spawned
 
     // Attempt 1: root exited, descendant tree still live -> must fail closed and keep relay registered.
-    await expect(host.close(relayId, undefined)).resolves.toBe(false)
+    await expect(host.close(relayId, undefined)).resolves.toMatchObject({ closed: false })
     const afterLive = host.list([relayId]).relays
     expect(afterLive).toHaveLength(1)
     expect(afterLive[0].exit).not.toBeNull()
@@ -144,11 +144,11 @@ describe('ProviderRelayHost.close', () => {
     expect(keptProviderRelayOutstanding(afterLive[0])).toBe(false)
 
     // Attempt 2: root exited, descendant tree unverifiable -> must still fail closed and keep relay registered.
-    await expect(host.close(relayId, undefined)).resolves.toBe(false)
+    await expect(host.close(relayId, undefined)).resolves.toMatchObject({ closed: false })
     expect(host.list([relayId]).relays).toHaveLength(1)
 
     // Attempt 3: root exited and descendant tree proven exited -> removes relay and returns true.
-    await expect(host.close(relayId, undefined)).resolves.toBe(true)
+    await expect(host.close(relayId, undefined)).resolves.toMatchObject({ closed: true })
     expect(host.list([relayId]).relays).toHaveLength(0)
 
     await host.dispose()
@@ -227,8 +227,8 @@ describe('ProviderRelayHost.close', () => {
     settleReap({ root: 'exited', tree: 'unverifiable' })
 
     const [resA, resB] = await Promise.all([closeA, closeB])
-    expect(resA).toBe(false)
-    expect(resB).toBe(false)
+    expect(resA).toMatchObject({ closed: false })
+    expect(resB).toMatchObject({ closed: false })
     const listed = host.list([relayId]).relays
     expect(listed).toHaveLength(1)
     expect(listed[0].treeCloseUnproven).toBe(true)
@@ -330,7 +330,7 @@ describe('ProviderRelayHost.close', () => {
     finishClose()
     const [result, closed] = await Promise.all([attaching, closing])
     expect(result.exit).toEqual({ code: 0, signal: null, closed: true })
-    expect(closed).toBe(true)
+    expect(closed).toMatchObject({ closed: true })
     await host.dispose()
   })
 })

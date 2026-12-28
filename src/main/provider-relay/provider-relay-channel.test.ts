@@ -74,3 +74,32 @@ describe('a relay after its daemon connection was closed on purpose', () => {
     expect(managed.rootVerdict).toBe('live')
   })
 })
+
+describe('relayClose receipt negotiation', () => {
+  it('asks for the receipt only when the daemon advertises it', async () => {
+    const requests: Record<string, unknown>[] = []
+    let identity: { pid: number; launchNonce: string; providerRelayCloseReceipt?: true } | null = {
+      pid: 1,
+      launchNonce: 'daemon-1',
+      providerRelayCloseReceipt: true
+    }
+    const client = {
+      getDaemonIdentity: () => identity,
+      request: async (_type: string, payload: Record<string, unknown>) => {
+        requests.push(payload)
+        return { closed: true }
+      }
+    }
+    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the channel uses only these DaemonClient members.
+    const channel = new ProviderRelayChannel(client as unknown as DaemonClient)
+
+    await channel.close('r-1')
+    identity = { pid: 1, launchNonce: 'daemon-1' }
+    await channel.close('r-2', 'brief')
+
+    expect(requests).toEqual([
+      { relayId: 'r-1', closeProof: 'receipt' },
+      { relayId: 'r-2', grace: 'brief' }
+    ])
+  })
+})

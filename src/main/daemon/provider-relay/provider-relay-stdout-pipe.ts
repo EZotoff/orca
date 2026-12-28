@@ -93,6 +93,16 @@ export class ProviderRelayStdoutPipe {
     this.syncReading()
   }
 
+  /** Whether stdout reading is currently paused (backpressure or a mid-line disk write). */
+  isReadingPaused(): boolean {
+    return this.readingPaused
+  }
+
+  /** Whether the line reader is mid-write on the line spill disk. */
+  isProcessingLine(): boolean {
+    return this.busy
+  }
+
   /** Syncs pause/resume and post-exit flush state with current backpressure and root liveness. */
   syncReading(): void {
     const paused = this.isPaused()

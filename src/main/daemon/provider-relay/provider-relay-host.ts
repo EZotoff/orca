@@ -2,6 +2,7 @@ import { listedProviderRelayInfo, ProviderRelayChatIndex } from './provider-rela
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import type * as protocol from '../protocol/daemon-provider-relay-protocol'
+import type { ProviderRelayCloseReceipt } from '../protocol/daemon-provider-relay-protocol'
 import { ProviderRelayError } from '../protocol/provider-relay-error'
 import { ProviderRelay } from './provider-relay'
 import { closeAndLogProviderRelay, countProviderRelayStates } from './provider-relay-close-state'
@@ -255,14 +256,24 @@ export class ProviderRelayHost {
     return this.registered(relay) ? acked : { ...acked, removedOn: this.daemonInstance }
   }
 
-  /** Remove only when root+tree exit is proven (or already exited cleanly) and exit delivery drained. */
-  async close(relayId: unknown, grace: unknown, finishedOnly = false): Promise<boolean> {
+  /** Remove only when root+tree exit is proven (or already exited cleanly) and exit delivery drained.
+   *  A `closeProof: 'receipt'` close may abandon the unread tail of a proven-exited agent instead of
+   *  staying open; any other close keeps the conservative boolean. */
+  async close(
+    relayId: unknown,
+    grace: unknown,
+    finishedOnly = false,
+    closeProof?: unknown
+  ): Promise<{ closed: boolean; receipt?: ProviderRelayCloseReceipt }> {
     const relay = this.requireRelay(relayId)
-    if (!(await closeAndLogProviderRelay(relay, grace, finishedOnly, this.options.log))) {
-      return false
+    const outcome = await closeAndLogProviderRelay(relay, grace, finishedOnly, this.options.log, {
+      abandonOnDrainTimeout: closeProof === 'receipt'
+    })
+    if (!outcome.closed) {
+      return { closed: false }
     }
     this.remove(relay)
-    return true
+    return { closed: true, ...(outcome.receipt ? { receipt: outcome.receipt } : {}) }
   }
 
   async detach(clientId: string, relayId: unknown, policy?: unknown): Promise<void> {

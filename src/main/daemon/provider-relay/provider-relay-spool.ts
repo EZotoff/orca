@@ -40,6 +40,11 @@ export class ProviderRelaySpool extends ProviderRelaySpoolState {
     return held >= cap + extraBytes
   }
 
+  /** Held output bytes and the cap they are measured against, as pressure sees them now. */
+  pressureHeld(): [number, number] {
+    return this.pressureState.pressure(this.pressureInput(), 0)
+  }
+
   append(line: string, utf8Bytes = Buffer.byteLength(line, 'utf8')): ProviderRelayRecord {
     const record: HeldRecord = {
       seq: this.nextSeqValue++,

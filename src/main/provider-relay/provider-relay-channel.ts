@@ -225,10 +225,12 @@ export class ProviderRelayChannel {
   }
 
   async close(relayId: string, grace?: 'brief'): Promise<unknown> {
-    const instance = this.client.getDaemonIdentity()?.launchNonce
+    const identity = this.client.getDaemonIdentity()
+    const instance = identity?.launchNonce
+    const closeProof = identity?.providerRelayCloseReceipt ? { closeProof: 'receipt' as const } : {}
     const reply = await this.client.request(
       'relayClose',
-      grace ? { relayId, grace } : { relayId },
+      { relayId, ...closeProof, ...(grace ? { grace } : {}) },
       RELAY_SPAWN_TIMEOUT_MS
     )
     if (

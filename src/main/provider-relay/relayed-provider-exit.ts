@@ -1,5 +1,6 @@
 import { withTimeout } from '#shared/concurrency/promise-timeout-fallback'
 import { jsonProperty } from '#shared/json-stream/json-value-property'
+import type { ProviderRelayCloseReceipt } from '../daemon/protocol/daemon-provider-relay-protocol'
 import { readProviderRelayErrorCode } from '../daemon/protocol/provider-relay-error'
 import type { ProviderRelayChannel } from './provider-relay-channel'
 import type { RelayedProviderOutput } from './relayed-provider-output'
@@ -15,6 +16,31 @@ function relayCloseConfirmed(reply: unknown): boolean | null {
   return typeof value === 'boolean' ? value : null
 }
 
+/** The negotiated close receipt, when the daemon answered with a well-formed one. */
+function relayCloseReceipt(reply: unknown): ProviderRelayCloseReceipt | null {
+  const receipt = jsonProperty(reply, 'receipt')
+  if (typeof receipt !== 'object' || receipt === null) {
+    return null
+  }
+  const output = jsonProperty(receipt, 'output')
+  if (
+    jsonProperty(receipt, 'execution') !== 'exited' ||
+    (output !== 'drained' && output !== 'abandoned')
+  ) {
+    return null
+  }
+  const reason = jsonProperty(receipt, 'reason')
+  const lastSeq = jsonProperty(receipt, 'lastSeq')
+  const ackedSeq = jsonProperty(receipt, 'ackedSeq')
+  return {
+    execution: 'exited',
+    output,
+    ...(reason === 'drain-timeout' || reason === 'output-failure' ? { reason } : {}),
+    ...(typeof lastSeq === 'number' ? { lastSeq } : {}),
+    ...(typeof ackedSeq === 'number' ? { ackedSeq } : {})
+  }
+}
+
 function relayAckRemoved(reply: unknown): boolean {
   const value = jsonProperty(reply, 'removedOn')
   return typeof value === 'string' && value.length > 0
@@ -25,12 +51,15 @@ export class RelayedProviderExitCleanup {
   private removed = false
   private closeUnproven = false
   private exitConfirmed = false
+  private abandoned: ProviderRelayCloseReceipt | null = null
   private readonly ownerInstance: string | null
   private closing: Promise<void> | null = null
 
   constructor(
     private readonly channel: ProviderRelayChannel,
-    private readonly relayId: string
+    private readonly relayId: string,
+    /** Told once when a receipt says the unread output tail was abandoned, so the child ends now. */
+    private readonly onAbandoned?: () => void
   ) {
     this.ownerInstance = channel.daemonInstance
   }
@@ -46,6 +75,11 @@ export class RelayedProviderExitCleanup {
   /** The daemon that owned the agent said it is gone, whether or not its `relayExit` arrives. */
   get isExitConfirmed(): boolean {
     return this.exitConfirmed
+  }
+
+  /** Present when the daemon sealed the unread output tail of this relay's close. */
+  get abandonedOutput(): ProviderRelayCloseReceipt | null {
+    return this.abandoned
   }
 
   ack<T>(pending: Promise<T>): Promise<T> {
@@ -67,6 +101,11 @@ export class RelayedProviderExitCleanup {
           this.exitConfirmed = true
           this.removed = true
           this.closeUnproven = false
+          const receipt = relayCloseReceipt(reply)
+          if (receipt?.output === 'abandoned') {
+            this.abandoned = receipt
+            this.onAbandoned?.()
+          }
         } else if (confirmed === false && !this.removed) {
           this.closeUnproven = true
         }

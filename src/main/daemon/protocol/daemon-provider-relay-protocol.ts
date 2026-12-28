@@ -24,6 +24,7 @@ export type ProviderRelayCapability =
   | 'providerRelayFlowControl'
   | 'providerRelayTypedDialogs'
   | 'providerRelayUnendableCap'
+  | 'providerRelayCloseReceipt'
 
 /**
  * The hello capabilities a relaying daemon of each protocol advertises. An app adopts any running
@@ -52,6 +53,15 @@ export const PROVIDER_RELAY_CAPABILITIES_BY_PROTOCOL: Readonly<
     'toolRelayFront',
     'providerRelayTypedDialogs',
     'providerRelayUnendableCap'
+  ],
+  76: [
+    'providerRelay',
+    'providerRelayKeep',
+    'providerRelayAcks',
+    'toolRelayFront',
+    'providerRelayTypedDialogs',
+    'providerRelayUnendableCap',
+    'providerRelayCloseReceipt'
   ]
 }
 
@@ -161,7 +171,18 @@ export type ProviderRelayRequest =
   | {
       id: string
       type: 'relayClose'
-      payload: { relayId: string; grace?: 'brief'; finishedOn?: string }
+      payload: {
+        relayId: string
+        grace?: 'brief'
+        finishedOn?: string
+        /**
+         * Ask for a negotiated close receipt. A daemon advertising `providerRelayCloseReceipt`
+         * then may seal the unread output tail of a proven-exited agent whose client will not
+         * drain it, and answers `closed: true` with a receipt; without it, or without the field,
+         * the close stays conservative (`closed: false` while delivery is pending).
+         */
+        closeProof?: 'receipt'
+      }
     }
   /** `relayIds`, else `chatKeys`, lists only those relays; an older daemon lists all. */
   | {
@@ -339,6 +360,26 @@ export type ProviderRelayExit = {
   inputAtExit?: 'watcher-lost' | 'open' | 'closed'
   /** Stopped by a close request on this relay (chat close, idle/cap stop, lost output, shutdown). */
   closed?: true
+  /**
+   * The daemon sealed this relay's unread output tail on a destructive close: the client keeps
+   * what it received, and the rest is gone. Only on an abandonment receipt's best-effort event.
+   */
+  outputAbandoned?: true
+}
+
+/**
+ * A destructive close's negotiated result (`relayClose` with `closeProof: 'receipt'`): the agent's
+ * tree is proven gone, and `output` says whether the attached client got everything or the daemon
+ * sealed the unread tail. Older daemons answer only `{closed}`.
+ */
+export type ProviderRelayCloseReceipt = {
+  execution: 'exited'
+  output: 'drained' | 'abandoned'
+  /** Why a close abandoned the unread tail. */
+  reason?: 'drain-timeout' | 'output-failure'
+  /** Last spooled seq and the client's acked seq at the close. */
+  lastSeq?: number
+  ackedSeq?: number
 }
 
 /** One stdout line; `pending` entries are agent requests still unanswered, kept apart from the spool. */

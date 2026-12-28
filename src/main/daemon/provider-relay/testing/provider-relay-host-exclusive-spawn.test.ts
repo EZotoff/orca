@@ -155,7 +155,7 @@ describe('ProviderRelayHost.spawn for a chat that runs one agent at a time', () 
       throw new Error('first agent did not start')
     }
 
-    expect(await relays.close(first.relayId, undefined)).toBe(true)
+    expect((await relays.close(first.relayId, undefined)).closed).toBe(true)
 
     expect(await spawn('chat-a', true)).toHaveProperty('relayId')
   })

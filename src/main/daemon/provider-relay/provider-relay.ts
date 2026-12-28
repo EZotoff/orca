@@ -2,6 +2,7 @@ import { ProviderRelayCloseState } from './provider-relay-close-state'
 import type { ProviderRelayOptions as RelayOptions } from './provider-relay-options'
 import type {
   ProviderRelayAttachResult,
+  ProviderRelayCloseReceipt,
   ProviderRelayDetachPolicy,
   ProviderRelayExit,
   ProviderRelayFailure,
@@ -42,6 +43,10 @@ export class ProviderRelay {
   private exitAnnounced = false
   private spoolPaused = false
   private failure: ProviderRelayFailure | null = null
+  /** How many attachments have held this relay, so a close can tell its own from a replacement. */
+  private attachmentsTaken = 0
+  /** Set when a receipt-negotiated close sealed the unread output tail. */
+  private abandoned: ProviderRelayCloseReceipt | null = null
   private readonly input: ProviderRelayInput
   /** The relay is kept until a client was actually sent its exit, so no outcome goes unseen. */
   private exitDelivered = false
@@ -155,6 +160,7 @@ export class ProviderRelay {
     this.spool.suspend()
     const gone = () => void this.detach(clientId)
     const attachment = new ProviderRelayAttachment(clientId, stream, this.relayId, gone)
+    this.attachmentsTaken += 1
     this.attachment = attachment
     const { initializeResult } = this.pending
     const { records: kept, lines: keptLines } = this.pending.kept.snapshot()
@@ -251,6 +257,82 @@ export class ProviderRelay {
       this.attachment === null ||
       (this.exitAnnounced && this.exitSentTo === this.attachment)
     return this.stdoutPipe.drainForClose(ready, waitMs)
+  }
+
+  /** Why the agent itself stopped producing output, when it did. */
+  get outputFailure(): ProviderRelayFailure | null {
+    return this.failure
+  }
+
+  get attachmentGeneration(): number {
+    return this.attachmentsTaken
+  }
+
+  /**
+   * Seals the unread output tail of a proven-exited agent whose client will not drain it: the loss
+   * is recorded, the closing attachment is told once, best-effort, and the relay lets go.
+   */
+  abandonOutput(reason: 'drain-timeout' | 'output-failure'): ProviderRelayCloseReceipt {
+    if (this.abandoned) {
+      return this.abandoned
+    }
+    this.abandoned = {
+      execution: 'exited',
+      output: 'abandoned',
+      reason,
+      lastSeq: this.spool.nextSeq - 1,
+      ackedSeq: this.spool.ackedSeq
+    }
+    this.exitAnnounced = true
+    if (this.attachment !== null && this.exitStatus !== null) {
+      this.exitSentTo = this.attachment
+      const sent = this.attachment.send({
+        type: 'event',
+        event: 'relayExit',
+        sessionId: this.relayId,
+        payload: {
+          ...this.exitStatus,
+          closed: true,
+          outputAbandoned: true,
+          stderrTail: this.options.managed.stderrTail()
+        }
+      })
+      this.exitDelivered ||= sent === true
+    }
+    this.stdoutPipe.notifyState()
+    this.release()
+    this.options.log?.('relay-close-abandoned', { relayId: this.relayId, ...this.abandoned })
+    return this.abandoned
+  }
+
+  /** The receipt a concurrent close must report: what actually happened to the unread tail. */
+  get abandonmentReceipt(): ProviderRelayCloseReceipt | null {
+    return this.abandoned
+  }
+
+  /** What a close decision needs: execution, drain state, pressure, and the exit's path to the client. */
+  closeDiagnostics(): Record<string, unknown> {
+    const [heldBytes, heldCapBytes] = this.spool.pressureHeld()
+    return {
+      lastSeq: this.spool.nextSeq - 1,
+      ackedSeq: this.spool.ackedSeq,
+      heldBytes,
+      heldCapBytes,
+      closeDrainFull: this.spool.exceedsCapBy(RELAY_CLOSE_DRAIN_MAX_BYTES),
+      stdoutEnded: this.stdoutEnded,
+      exitAnnounced: this.exitAnnounced,
+      exitSent: this.exitSentTo !== null,
+      exitDelivered: this.exitDelivered,
+      attached: this.attachment !== null,
+      attachmentGeneration: this.attachmentGeneration,
+      readingPaused: this.stdoutPipe.isReadingPaused(),
+      lineBusy: this.stdoutPipe.isProcessingLine(),
+      spoolPaused: this.spoolPaused,
+      pendingFull: this.live && this.pending.full,
+      ...(this.abandoned
+        ? { output: 'abandoned' as const, reason: this.abandoned.reason ?? null }
+        : {})
+    }
   }
 
   info(): ProviderRelayInfo {

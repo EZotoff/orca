@@ -268,7 +268,10 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
     return { host, relayId: spawned.relayId }
   }
 
-  async function forceClose(host: ProviderRelayHost, relayId: string): Promise<boolean> {
+  async function forceClose(
+    host: ProviderRelayHost,
+    relayId: string
+  ): Promise<{ closed: boolean }> {
     // Only the close's own deadlines run on the fake clock; the spool's file I/O stays real.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     try {
@@ -301,7 +304,7 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
       osBoundary.processTable = [SELF, SLEEP]
       return false
     }
-    const closed = await forceClose(host, relayId)
+    const closed = (await forceClose(host, relayId)).closed
     // The forced reap read the tree once, before taskkill could orphan any of it.
     expect(readsBeforeTaskkill).toBe(1)
     expect(osBoundary.terminated).toEqual([SLEEP.pid])
@@ -312,17 +315,17 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
     osBoundary.unkillable = [SLEEP.pid]
     const { host, relayId, closed } = await forceClosedRelay()
     expect(closed).toBe(false)
-    expect(await host.close(relayId, undefined)).toBe(false)
+    expect((await host.close(relayId, undefined)).closed).toBe(false)
 
     osBoundary.outsideJob.add(9_003)
     osBoundary.processTable = [
       SELF,
       { pid: 9_003, ppid: SLEEP.pid, name: 'node.exe', creationTimeMs: 1_003 }
     ]
-    expect(await host.close(relayId, undefined)).toBe(false)
+    expect((await host.close(relayId, undefined)).closed).toBe(false)
 
     osBoundary.processTable = [SELF, { ...SLEEP, creationTimeMs: undefined }]
-    expect(await host.close(relayId, undefined)).toBe(false)
+    expect((await host.close(relayId, undefined)).closed).toBe(false)
     // It still watches known tree processes, so no app may settle this relay for it.
     expect(host.list([relayId]).relays[0]).toMatchObject({
       treeCloseUnproven: true,
@@ -330,7 +333,7 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
     })
 
     osBoundary.processTable = [SELF]
-    expect(await host.close(relayId, undefined)).toBe(true)
+    expect((await host.close(relayId, undefined)).closed).toBe(true)
     await host.dispose()
   })
 
@@ -344,7 +347,7 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
       { pid: 9_004, ppid: SLEEP.pid, name: 'conhost.exe', creationTimeMs: 5_001 },
       { pid: ROOT_PID, ppid: 4, name: 'svchost.exe', creationTimeMs: 6_000 }
     ]
-    expect(await host.close(relayId, undefined)).toBe(true)
+    expect((await host.close(relayId, undefined)).closed).toBe(true)
     expect(osBoundary.terminated).toEqual([SLEEP.pid])
     await host.dispose()
   })
@@ -359,7 +362,7 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
       osBoundary.processTable = [SELF, BASH, SLEEP, inJobChild, breakawayChild]
       return false
     }
-    expect(await forceClose(host, relayId)).toBe(true)
+    expect(await forceClose(host, relayId)).toMatchObject({ closed: true })
     expect(osBoundary.terminatedJobs).toBe(1)
     expect(osBoundary.terminated).toEqual([BASH.pid, SLEEP.pid, breakawayChild.pid, inJobChild.pid])
     expect(host.list([relayId]).relays).toEqual([])
@@ -382,7 +385,7 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
       return false
     }
 
-    expect(await forceClose(host, relayId)).toBe(false)
+    expect(await forceClose(host, relayId)).toMatchObject({ closed: false })
     await new Promise((resolve) => setImmediate(resolve))
     // Neither the close nor deferred settleExitedJob may terminate the job while the table is unreadable.
     expect(osBoundary.terminated).toEqual([])
@@ -393,7 +396,7 @@ describe('Windows relay forced close when taskkill cannot report the tree termin
     })
 
     osBoundary.tableUnreadable = false
-    expect(await host.close(relayId, undefined)).toBe(true)
+    expect((await host.close(relayId, undefined)).closed).toBe(true)
     expect(osBoundary.terminated).toEqual([inJobChild.pid, breakawayGrandchild.pid])
     expect(osBoundary.terminatedJobs).toBe(1)
     expect(host.list([relayId]).relays).toEqual([])

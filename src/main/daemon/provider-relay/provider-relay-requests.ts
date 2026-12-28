@@ -99,7 +99,12 @@ export function answerProviderRelayRequest(
           .close(relayId, payload.grace, true)
           .then((closed) => ({ closed, relayId, ...instance }))
       }
-      return relays.close(relayId, payload.grace).then((closed) => ({ closed }))
+      // A receipt is only for the close that asked for one: an older client sees the bare boolean.
+      return relays.close(relayId, payload.grace, false, payload.closeProof).then((result) => ({
+        closed: result.closed,
+        ...(payload.closeProof === 'receipt' && result.receipt ? { receipt: result.receipt } : {}),
+        ...instance
+      }))
     case 'relayList':
       return Promise.resolve({
         ...relays.list(

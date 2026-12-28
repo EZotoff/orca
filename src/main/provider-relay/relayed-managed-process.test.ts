@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ProviderRelayError } from '../daemon/protocol/provider-relay-error'
 import {
   EMPTY_RELAY_ATTACH,
   fakeProviderRelayChannel
@@ -73,5 +74,97 @@ describe('relayed managed process', () => {
     await expect(closeAfterGrace()).resolves.toEqual({ root: 'live', tree: null })
     expect(managed.rootVerdict).toBe('live')
     expect(managed.exitStatus).toBeNull()
+  })
+
+  it('ends the child lost, inside the close wait, when the close receipt says output was abandoned', async () => {
+    vi.useFakeTimers()
+    const relay = fakeProviderRelayChannel({ attach: async () => EMPTY_RELAY_ATTACH })
+    const daemon = { daemonInstance: 'daemon-1', providerRelayCloseReceipt: true }
+    const channel = Object.assign(relay.channel, daemon, {
+      close: async () => ({
+        closed: true,
+        receipt: {
+          execution: 'exited',
+          output: 'abandoned',
+          reason: 'drain-timeout',
+          lastSeq: 9,
+          ackedSeq: 2
+        }
+      })
+    })
+    const child = new RelayedProviderChild({ channel, relayId: 'r-abandon', pid: 42, policy })
+    await child.start(0)
+    const managed = relayedManagedProcess(child)
+
+    let settled = false
+    const closing = managed.close().finally(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(settled).toBe(true)
+    await expect(closing).resolves.toEqual({ root: 'exited', tree: 'exited' })
+    expect(managed.exitStatus?.outcomeLost).toBe(true)
+    expect(child.exited?.outputAbandoned).toBe(true)
+  })
+
+  it('ends lost when the abandonment arrives as the exit event and the close reply is lost', async () => {
+    vi.useFakeTimers()
+    const relay = fakeProviderRelayChannel({ attach: async () => EMPTY_RELAY_ATTACH })
+    const daemon = { daemonInstance: 'daemon-1', providerRelayCloseReceipt: true }
+    const channel = Object.assign(relay.channel, daemon, {
+      close: async () => {
+        relay.sink().exit({ code: null, signal: null, closed: true, outputAbandoned: true })
+        throw new Error('Connection lost')
+      }
+    })
+    const child = new RelayedProviderChild({ channel, relayId: 'r-event', pid: 42, policy })
+    await child.start(0)
+    const managed = relayedManagedProcess(child)
+
+    const closing = managed.close()
+    await vi.advanceTimersByTimeAsync(12_000)
+    await expect(closing).resolves.toEqual({ root: 'exited', tree: 'exited' })
+    expect(managed.exitStatus?.outcomeLost).toBe(true)
+  })
+
+  it('ends cleanly without abandonment when the close is confirmed but no receipt is present', async () => {
+    vi.useFakeTimers()
+    const relay = fakeProviderRelayChannel({ attach: async () => EMPTY_RELAY_ATTACH })
+    const daemon = { daemonInstance: 'daemon-1', providerRelayCloseReceipt: true }
+    const channel = Object.assign(relay.channel, daemon, {
+      close: async () => ({ closed: true })
+    })
+    const child = new RelayedProviderChild({ channel, relayId: 'r-bare', pid: 42, policy })
+    await child.start(0)
+    const managed = relayedManagedProcess(child)
+
+    let settled = false
+    const closing = managed.close().finally(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(settled).toBe(true)
+    await expect(closing).resolves.toEqual({ root: 'exited', tree: 'exited' })
+    expect(managed.exitStatus?.outcomeLost).toBeUndefined()
+    expect(child.exited?.closed).toBe(true)
+  })
+
+  it('confirms the exit when the owning daemon reports the relay gone after a restart', async () => {
+    vi.useFakeTimers()
+    const relay = fakeProviderRelayChannel({ attach: async () => EMPTY_RELAY_ATTACH })
+    const daemon = { daemonInstance: 'daemon-1' }
+    const channel = Object.assign(relay.channel, daemon, {
+      close: async () => {
+        throw new ProviderRelayError('relay_not_found')
+      }
+    })
+    const child = new RelayedProviderChild({ channel, relayId: 'r-instance', pid: 42, policy })
+    await child.start(0)
+    const managed = relayedManagedProcess(child)
+
+    const closing = managed.close()
+    await vi.advanceTimersByTimeAsync(16_000)
+    await expect(closing).resolves.toEqual({ root: 'exited', tree: 'exited' })
+    expect(managed.exitStatus?.outcomeLost).toBeUndefined()
   })
 })

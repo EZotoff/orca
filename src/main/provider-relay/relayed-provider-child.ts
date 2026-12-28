@@ -94,7 +94,9 @@ export class RelayedProviderChild extends EventEmitter implements ProviderChild 
     super()
     this.pid = options.pid
     this.relayId = options.relayId
-    this.exitCleanup = new RelayedProviderExitCleanup(options.channel, options.relayId)
+    this.exitCleanup = new RelayedProviderExitCleanup(options.channel, options.relayId, () =>
+      this.end({ code: null, signal: null, closed: true, outputAbandoned: true }, true)
+    )
     this.output = this.attachSnapshot.output({
       stdout: this.stdout,
       ack: (seq, keepFrom, flags, signal) =>
@@ -150,7 +152,7 @@ export class RelayedProviderChild extends EventEmitter implements ProviderChild 
       paused: () => this.handingOff,
       line: (event, seq, line) => this.output.line(event, seq, line),
       ackWanted: (seq) => void this.output.settle(true, seq),
-      exit: (exit) => this.end(exit, false),
+      exit: (exit) => this.end(exit, exit.outputAbandoned === true),
       disconnected: (explicit) => {
         this.transportEpoch++
         this.attachSnapshot.spend()

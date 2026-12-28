@@ -5,6 +5,7 @@ import type {
   ProviderProcessCloseResult,
   ProviderProcessTree
 } from '../../provider-process/provider-process-close'
+import type { ProviderRelayCloseReceipt } from '../protocol/daemon-provider-relay-protocol'
 
 /** Read-only group probe for an exited supervised POSIX child whose initial group reap timed out. */
 function supervisedPosixGroupAbsent(managed: ManagedProviderProcess): boolean {
@@ -135,39 +136,82 @@ export class ProviderRelayCloseState {
 export type RelayCloseRemovalOutcome = {
   closed: boolean
   result: ProviderProcessCloseResult | null
+  /** Set whenever the relay closed; `output` is what happened to its unread tail. */
+  receipt?: ProviderRelayCloseReceipt
+  closeMs?: number
+  drainMs?: number
+  /** Drain/exit state as it stood when the drain ended, before any abandonment sealed the tail. */
+  drainDiagnostics?: Record<string, unknown>
+}
+
+export type RelayCloseOptions = {
+  /** A receipt-negotiating client accepts an explicit abandonment of the unread output tail. */
+  abandonOnDrainTimeout?: boolean
 }
 
 export async function closeRelayForRemoval(
   relay: ProviderRelay,
   grace: unknown,
-  finishedOnly: boolean
+  finishedOnly: boolean,
+  options: RelayCloseOptions = {}
 ): Promise<RelayCloseRemovalOutcome> {
   if (finishedOnly && !relay.reclaimable) {
     return { closed: false, result: null }
   }
   const wasLive = relay.live
+  const closeStartedAt = Date.now()
   const result = await relay.close(grace === 'brief' ? 'brief' : undefined)
+  const closeMs = Math.max(0, Date.now() - closeStartedAt)
   if (finishedOnly && !relay.closeState.proveTreeExited(result)) {
-    return { closed: false, result }
+    return { closed: false, result, closeMs }
   }
   const removable = (): boolean =>
     finishedOnly ? relay.reclaimable : !relay.live && relay.closeState.canRemove(wasLive, result)
+  const attachmentGeneration = relay.attachmentGeneration
+  const drainStartedAt = Date.now()
   const closed = removable() && (await relay.drainExitForClose()) && removable()
-  return { closed, result }
+  const drainMs = Math.max(0, Date.now() - drainStartedAt)
+  const drainDiagnostics = relay.closeDiagnostics()
+  if (closed) {
+    // A racing close that this drain satisfied because the first close sealed the tail reports
+    // that abandonment, not a clean drain.
+    const receipt = relay.abandonmentReceipt ?? {
+      execution: 'exited' as const,
+      output: 'drained' as const
+    }
+    return { closed: true, result, receipt, closeMs, drainMs, drainDiagnostics }
+  }
+  // The tree is proven gone, the close is explicit and destructive, and the attachment that
+  // starved the drain is still the one holding the unread tail: seal it and close.
+  if (
+    options.abandonOnDrainTimeout &&
+    !finishedOnly &&
+    !relay.live &&
+    relay.closeState.canRemove(wasLive, result) &&
+    relay.attachmentGeneration === attachmentGeneration
+  ) {
+    const receipt = relay.abandonOutput(
+      relay.outputFailure === null ? 'drain-timeout' : 'output-failure'
+    )
+    return { closed: true, result, receipt, closeMs, drainMs, drainDiagnostics }
+  }
+  return { closed: false, result, closeMs, drainMs, drainDiagnostics }
 }
 
 export async function closeAndLogProviderRelay(
   relay: ProviderRelay,
   grace: unknown,
   finishedOnly: boolean,
-  log: (event: string, details?: Record<string, unknown>) => void
-): Promise<boolean> {
+  log: (event: string, details?: Record<string, unknown>) => void,
+  options: RelayCloseOptions = {}
+): Promise<RelayCloseRemovalOutcome> {
   const startedAt = Date.now()
   const { pid, agent } = relay.info()
-  const { closed, result } = await closeRelayForRemoval(relay, grace, finishedOnly)
-  if (finishedOnly && result === null) {
-    return false
+  const outcome = await closeRelayForRemoval(relay, grace, finishedOnly, options)
+  if (finishedOnly && outcome.result === null) {
+    return { closed: false, result: null }
   }
+  const { closed, result, receipt, closeMs, drainMs, drainDiagnostics } = outcome
   const elapsedMs = Math.max(0, Date.now() - startedAt)
   log(closed ? 'relay-closed' : 'relay-close-unproven', {
     relayId: relay.relayId,
@@ -179,5 +223,20 @@ export async function closeAndLogProviderRelay(
     tree: result?.tree ?? null,
     ...(closed ? {} : { treeCloseUnproven: relay.closeState.treeCloseUnproven })
   })
-  return closed
+  // The negotiated verdict: execution, output disposition, and the stall's exact sub-conditions.
+  log('relay-close-result', {
+    relayId: relay.relayId,
+    pid,
+    agent,
+    finishedOnly,
+    closed,
+    execution: receipt ? 'exited' : relay.live ? 'live' : 'unverifiable',
+    output: receipt?.output ?? (closed ? 'drained' : 'pending'),
+    ...(receipt?.reason ? { reason: receipt.reason } : {}),
+    elapsedMs,
+    ...(closeMs !== undefined ? { closeMs } : {}),
+    ...(drainMs !== undefined ? { drainMs } : {}),
+    ...(drainDiagnostics ?? relay.closeDiagnostics())
+  })
+  return outcome
 }

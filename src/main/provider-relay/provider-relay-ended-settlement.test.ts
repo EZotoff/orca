@@ -191,7 +191,7 @@ function createHostDaemonClient(host: ProviderRelayHost, clientId = 'client-1') 
           }
         }
         case 'relayClose': {
-          const closed = await host.close(payload?.relayId, payload?.grace)
+          const closed = (await host.close(payload?.relayId, payload?.grace)).closed
           return omitCloseFlag ? {} : { closed }
         }
         case 'relayDetach':
@@ -463,7 +463,7 @@ describe('ended kept-relay settlement across unproven close and recovery', () =>
       }
     })
     const relayId = await spawnTestRelay(host, dir, chatKey, 'acp-opens-ended')
-    await expect(host.close(relayId, undefined)).resolves.toBe(false)
+    await expect(host.close(relayId, undefined)).resolves.toMatchObject({ closed: false })
     expect(host.list([relayId]).relays[0].outputEnded).toBeUndefined()
 
     const record = relayedRecord(chatKey, relayId, 'acp', 'tok-acp')
