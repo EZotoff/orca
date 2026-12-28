@@ -1,3 +1,4 @@
+import { burnCycles, pillMotion, pillFrame } from './quota-motion'
 import { describe, expect, it } from 'vitest'
 import {
   computeDrainWake,
@@ -536,5 +537,24 @@ describe('telemetry formatting', () => {
         now
       )
     ).toEqual({ text: 'Blocked by longer window', tone: 'locked' })
+  })
+})
+
+describe('quota motion', () => {
+  it('uses only live heat for continuous cycles', () => {
+    expect(burnCycles('idle', true, false)).toEqual({ shimmer: 0, heartbeat: 0 })
+    expect(burnCycles('cruise', true, false)).toEqual({ shimmer: 0, heartbeat: 0 })
+    expect(burnCycles('hot', true, false)).toEqual({ shimmer: 3200, heartbeat: 0 })
+    expect(burnCycles('critical', true, false)).toEqual({ shimmer: 1400, heartbeat: 1800 })
+  })
+  it('stops both cycles outside the active app or with reduced motion', () => {
+    expect(burnCycles('critical', false, false)).toEqual({ shimmer: 0, heartbeat: 0 })
+    expect(burnCycles('critical', true, true)).toEqual({ shimmer: 0, heartbeat: 0 })
+  })
+  it('opens at the final frame with reduced motion', () => {
+    expect(pillMotion(false)).toEqual({ initial: 0, enterMs: 180, riseMs: 220 })
+    expect(pillMotion(true)).toEqual({ initial: 1, enterMs: 0, riseMs: 0 })
+    expect(pillFrame(0)).toEqual({ opacity: 0, transform: [{ translateY: -6 }, { scale: 0.97 }] })
+    expect(pillFrame(1)).toEqual({ opacity: 1, transform: [{ translateY: 0 }, { scale: 1 }] })
   })
 })

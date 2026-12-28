@@ -125,12 +125,14 @@ export const MobileQuotaStrip = memo(function MobileQuotaStrip({
           )
         })}
       </ScrollView>
-      <QuotaTelemetryPill
-        accounts={selectedAccounts}
-        nowMs={status.fetchedAtMs}
-        anchorTop={anchorTop}
-        onClose={closeTelemetry}
-      />
+      {selectedAccounts ? (
+        <QuotaTelemetryPill
+          accounts={selectedAccounts}
+          nowMs={status.fetchedAtMs}
+          anchorTop={anchorTop}
+          onClose={closeTelemetry}
+        />
+      ) : null}
     </View>
   )
 })

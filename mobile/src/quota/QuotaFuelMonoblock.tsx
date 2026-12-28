@@ -1,3 +1,5 @@
+import Animated from 'react-native-reanimated'
+import { useFuelMotion, useHeartbeat, useShimmer } from './use-quota-motion'
 import { Text, View } from 'react-native'
 import { LinearGradient } from 'expo-linear-gradient'
 import { type } from '../theme/mobile-theme'
@@ -84,6 +86,17 @@ function QuotaFuelChamber({
   const w = cell.window
   const roundLeft = index === 0
   const roundRight = index === count - 1
+  const used = w?.usedPercent ?? 0
+  const level = quotaLevelFor(used)
+  const isEmpty = level === 'locked'
+  const wake = computeDrainWake({
+    usedPercent: used,
+    burn: w?.burn,
+    suppressed: w?.suppressed,
+    chamberHeight: FUEL_SIZE
+  })
+  const heat = meniscusHeatFor(w?.burn, { isEmpty, suppressed: w?.suppressed })
+  const motion = useFuelMotion(heat, used, wake?.height ?? 0)
   if (!w) {
     // Account lacks this timeframe: an unknown dim slot keeps the cluster geometry (dash unknown level).
     return (
@@ -97,16 +110,6 @@ function QuotaFuelChamber({
       />
     )
   }
-  const level = quotaLevelFor(w.usedPercent)
-  const isEmpty = level === 'locked'
-  const remFuel = Math.max(0, 100 - Math.min(100, w.usedPercent))
-  const wake = computeDrainWake({
-    usedPercent: w.usedPercent,
-    burn: w.burn,
-    suppressed: w.suppressed,
-    chamberHeight: FUEL_SIZE
-  })
-  const heat = meniscusHeatFor(w.burn, { isEmpty, suppressed: w.suppressed })
   const duration = QUOTA_WINDOW_DURATION_MS[w.id]
   const remaining =
     w.resetsAt !== null && duration !== undefined
@@ -134,28 +137,37 @@ function QuotaFuelChamber({
       ]}
     >
       {wake ? (
-        <View
-          testID="quota-drain-wake"
-          pointerEvents="none"
-          style={[styles.wake, { top: wake.top, height: wake.height }]}
-        >
-          <LinearGradient
-            style={styles.fillGradient}
-            colors={[palette.wake[wake.heat].top, palette.wake[wake.heat].bottom]}
-            locations={[0, 1]}
-          />
-          <View
+        <>
+          <Animated.View
+            testID="quota-drain-wake"
+            pointerEvents="none"
+            style={[styles.wake, motion.wake]}
+          >
+            <LinearGradient
+              style={styles.fillGradient}
+              colors={[palette.wake[wake.heat].top, palette.wake[wake.heat].bottom]}
+              locations={[0, 1]}
+            />
+            {motion.shimmer ? (
+              <DrainShimmer duration={motion.shimmer} color={palette.wake[wake.heat].hairline} />
+            ) : null}
+          </Animated.View>
+          <Animated.View
             testID="quota-drain-wake-hairline"
-            style={[styles.wakeHairline, { backgroundColor: palette.wake[wake.heat].hairline }]}
+            style={[
+              styles.wakeHairline,
+              motion.hairline,
+              { backgroundColor: palette.wake[wake.heat].hairline }
+            ]}
           />
-        </View>
+        </>
       ) : null}
       {!isEmpty ? (
-        <View
+        <Animated.View
           style={[
             styles.fill,
+            motion.fill,
             {
-              height: `${remFuel}%`,
               backgroundColor:
                 level === 'warn'
                   ? palette.warn
@@ -172,8 +184,13 @@ function QuotaFuelChamber({
               locations={[0, 0.55, 1]}
             />
           ) : null}
-          <QuotaThermalMeniscus heat={heat} level={level} palette={palette} />
-        </View>
+          <QuotaThermalMeniscus
+            heartbeat={motion.heartbeat}
+            heat={heat}
+            level={level}
+            palette={palette}
+          />
+        </Animated.View>
       ) : null}
       {railH > 0 ? <View style={[styles.rail, { height: railH }]} /> : null}
       {countdown ? (
@@ -202,12 +219,27 @@ function QuotaFuelChamber({
   )
 }
 
+function DrainShimmer({ duration, color }: { duration: number; color: string }) {
+  const style = useShimmer(duration)
+  return (
+    <Animated.View testID="quota-drain-shimmer" style={[{ height: 8, opacity: 0.78 }, style]}>
+      <LinearGradient
+        style={{ flex: 1 }}
+        colors={['transparent', color, 'transparent']}
+        locations={[0, 0.5, 1]}
+      />
+    </Animated.View>
+  )
+}
+
 function QuotaThermalMeniscus({
+  heartbeat,
   heat,
   level,
   palette
 }: {
   heat: QuotaBurnHeat
+  heartbeat: number
   level: QuotaLevel
   palette: FuelPalette
 }) {
@@ -257,8 +289,26 @@ function QuotaThermalMeniscus({
       testID="quota-meniscus-critical"
       style={[styles.meniscusCritical, { backgroundColor: palette.thermal.criticalGlow }]}
     >
-      <View style={[styles.meniscusCriticalCore, { backgroundColor: coreColor }]} />
+      {heartbeat > 0 ? (
+        <CriticalMeniscusCore duration={heartbeat} color={coreColor} />
+      ) : (
+        <View
+          testID="quota-critical-core"
+          style={[styles.meniscusCriticalCore, { backgroundColor: coreColor }]}
+        />
+      )}
     </View>
+  )
+}
+
+function CriticalMeniscusCore({ duration, color }: { duration: number; color: string }) {
+  const pulse = useHeartbeat(duration)
+  const styles = useThemedStyles(stylesSheet)
+  return (
+    <Animated.View
+      testID="quota-critical-core"
+      style={[pulse, styles.meniscusCriticalCore, { backgroundColor: color }]}
+    />
   )
 }
 
@@ -279,9 +329,17 @@ const stylesSheet = themedStyleSheet(() => ({
   },
   chamberRoundLeft: { borderBottomLeftRadius: 2.5 },
   chamberRoundRight: { borderBottomRightRadius: 2.5 },
-  wake: { position: 'absolute', left: FUEL_FILL_LEFT, right: 0 },
-  wakeHairline: { position: 'absolute', top: 0, left: 0, right: 0, height: 0.6 },
-  fill: { position: 'absolute', left: FUEL_FILL_LEFT, right: 0, bottom: 0 },
+  wake: {
+    top: 0,
+    height: FUEL_SIZE,
+    transformOrigin: 'center top',
+    overflow: 'hidden',
+    position: 'absolute',
+    left: FUEL_FILL_LEFT,
+    right: 0
+  },
+  wakeHairline: { position: 'absolute', top: 0, left: FUEL_FILL_LEFT, right: 0, height: 0.6 },
+  fill: { height: FUEL_SIZE, position: 'absolute', left: FUEL_FILL_LEFT, right: 0, bottom: 0 },
   fillGradient: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   meniscus: { position: 'absolute', top: 0, left: 0, right: 0, height: 0.75 },
   meniscusCruise: { position: 'absolute', top: 0, left: 0, right: 0, height: 1.1, opacity: 0.92 },

@@ -137,6 +137,26 @@ export async function checkQuotaBurn(page, scenario, artifactsDir) {
       `unexpected burn layer counts: wakes=${wakes}, hairlines=${hairlines}, cruise=${cruise}, hot=${hot}, critical=${critical}`
     )
   }
+  const shimmer = page.locator('[data-testid="quota-drain-shimmer"]')
+  const core = page.locator('[data-testid="quota-critical-core"]')
+  if ((await shimmer.count()) !== 2 || (await core.count()) !== 1) {
+    throw new Error('Expected only hot and critical shimmer and one critical core')
+  }
+  await page.waitForFunction(
+    ([transform, opacity]) => {
+      const stripe = document.querySelector('[data-testid="quota-drain-shimmer"]')
+      const center = document.querySelector('[data-testid="quota-critical-core"]')
+      return (
+        getComputedStyle(stripe).transform !== transform &&
+        getComputedStyle(center).opacity !== opacity
+      )
+    },
+    [
+      await shimmer.first().evaluate((node) => getComputedStyle(node).transform),
+      await core.evaluate((node) => getComputedStyle(node).opacity)
+    ],
+    { timeout: 3000 }
+  )
   if (artifactsDir) {
     await page
       .screenshot({
@@ -150,8 +170,26 @@ export async function checkQuotaBurn(page, scenario, artifactsDir) {
   const pill = page.locator('[data-testid="quota-telemetry-pill"]')
   await pill.waitFor({ state: 'visible', timeout: 5_000 })
 
+  await page.waitForFunction(
+    () => {
+      const card = document.querySelector('[data-testid="quota-telemetry-pill"]')
+      const bars = card?.querySelector('[data-testid="quota-telemetry-sparkline"]')
+      return (
+        bars &&
+        getComputedStyle(card).opacity === '1' &&
+        bars.getBoundingClientRect().height === bars.offsetHeight
+      )
+    },
+    null,
+    { timeout: 3000 }
+  )
   const openBox = await strip.boundingBox()
-  if (!openBox || openBox.height !== beforeBox.height) {
+  if (
+    !openBox ||
+    openBox.height !== beforeBox.height ||
+    openBox.y !== beforeBox.y ||
+    openBox.x !== beforeBox.x
+  ) {
     throw new Error(
       `opening telemetry pill altered strip height: before=${beforeBox.height}, open=${openBox?.height}`
     )
