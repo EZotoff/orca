@@ -16,7 +16,11 @@ export function QuotaBadge({ provider }: { provider: QuotaProviderData }) {
   const symbol = provider.symbol === '' ? provider.name.slice(0, 2).toUpperCase() : provider.symbol
   let box: ReactNode
   if (provider.vendor === 'openai') {
-    box = <View style={styles.symbolBox}><OpenAiLogo /></View>
+    box = (
+      <View style={styles.symbolBox}>
+        <OpenAiLogo />
+      </View>
+    )
   } else if (provider.icon !== null && !iconFailed) {
     box = (
       <View style={styles.symbolBox}>

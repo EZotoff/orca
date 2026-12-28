@@ -132,7 +132,12 @@ function QuotaProviderFuel({ accounts, nowMs }: { accounts: QuotaProviderData[];
       {accounts.length > 1 ? (
         <View style={styles.clusters}>
           {vendorTimeframeBlocks(accounts).map((block) => (
-            <QuotaFuelMonoblock key={block.windowId} cells={block.cells} nowMs={nowMs} centerRuneOnly />
+            <QuotaFuelMonoblock
+              key={block.windowId}
+              cells={block.cells}
+              nowMs={nowMs}
+              centerRuneOnly
+            />
           ))}
         </View>
       ) : (
@@ -304,11 +309,9 @@ function QuotaFuelChamber({
             {countdown.unit}
           </Text>
         </>
-      ) : (
-        showRune ? (
-          <Text style={[styles.rune, { color: labelColor }]}>{windowRune(w)}</Text>
-        ) : null
-      )}
+      ) : showRune ? (
+        <Text style={[styles.rune, { color: labelColor }]}>{windowRune(w)}</Text>
+      ) : null}
     </View>
   )
 }
