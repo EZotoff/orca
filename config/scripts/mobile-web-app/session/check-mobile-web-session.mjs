@@ -166,7 +166,10 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
   if (scenario.quotaStripFixture === true) {
     // Answer the page strip's own quota fetch with the captured fixture body; CORS headers admit the cross-origin page.
     const quotaFixture = JSON.parse(
-      await readFile(join(projectDir, 'config/scripts/mobile-web-app/session/quota-strip-fixture.json'), 'utf8')
+      await readFile(
+        join(projectDir, 'config/scripts/mobile-web-app/session/quota-strip-fixture.json'),
+        'utf8'
+      )
     )
     await page.route('**/api/quotas', (route) =>
       route.fulfill({
@@ -401,7 +404,10 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
         })
         await settle()
         if (scenario.quotaStripFixture === true) {
-          if (readyStorageKeys === null || !readyStorageKeys.includes('orca:quota:endpointBaseUrl')) {
+          if (
+            readyStorageKeys === null ||
+            !readyStorageKeys.includes('orca:quota:endpointBaseUrl')
+          ) {
             throw new Error(
               `the page ready frame did not declare orca:quota:endpointBaseUrl (declared: ${JSON.stringify(readyStorageKeys)})`
             )
@@ -412,7 +418,10 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
           await strip.waitFor({ state: 'visible', timeout: 15_000 })
           if (artifactsDir) {
             await page
-              .screenshot({ path: join(artifactsDir, `${scenario.id}-quota-strip.png`), timeout: 5_000 })
+              .screenshot({
+                path: join(artifactsDir, `${scenario.id}-quota-strip.png`),
+                timeout: 5_000
+              })
               .catch(() => undefined)
           }
           await page.waitForTimeout(11_000)
