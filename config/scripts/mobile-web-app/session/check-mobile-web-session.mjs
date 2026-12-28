@@ -1,6 +1,7 @@
 // Opens covered routes in the built phone page (WebKit, mock host) and fails if any route faults,
 // stops painting, hits an unmocked RPC, or crashes on re-render.
 // Only the built page runs React Compiler's output, so source tests cannot see what it breaks.
+import { routeQuotaBurn, checkQuotaBurn } from './mobile-web-quota-burn.mjs'
 import { EventEmitter, once } from 'node:events'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -179,6 +180,8 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
         body: JSON.stringify(quotaFixture)
       })
     )
+  } else if (scenario.quotaStripFixture === 'burn') {
+    await routeQuotaBurn(page)
   }
 
   const pageLog = []
@@ -416,6 +419,17 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
           // window below is time under test, not a settle delay.
           const strip = page.locator('[data-testid="quota-strip"]')
           await strip.waitFor({ state: 'visible', timeout: 15_000 })
+          const idleBox = await strip.boundingBox()
+          if (!idleBox || idleBox.height !== 20) {
+            throw new Error(`expected idle quota strip height 20px, got ${idleBox?.height}`)
+          }
+          const idleWakes = await page.locator('[data-testid="quota-drain-wake"]').count()
+          const idleThermal = await page.locator('[data-testid^="quota-meniscus-"]').count()
+          if (idleWakes !== 0 || idleThermal !== 0) {
+            throw new Error(
+              `idle fixture rendered unexpected burn overlays (wakes=${idleWakes}, thermal=${idleThermal})`
+            )
+          }
           if (artifactsDir) {
             await page
               .screenshot({
@@ -436,6 +450,8 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
               })
               .catch(() => undefined)
           }
+        } else if (scenario.quotaStripFixture === 'burn') {
+          await checkQuotaBurn(page, scenario, artifactsDir)
         }
       })(),
       fault.promise

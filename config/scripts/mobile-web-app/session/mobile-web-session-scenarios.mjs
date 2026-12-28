@@ -130,6 +130,24 @@ export const MOBILE_WEB_SESSION_SCENARIOS = [
     }
   },
   {
+    id: 'session-quota-burn',
+    routes: ['/h/[hostId]/session/[worktreeId]'],
+    initialRoute: {
+      pathname: `/h/mock-host/session/${encodedDefaultWorktree}`,
+      params: { name: 'manta-1' }
+    },
+    initialStorage: {
+      'orca:defaultSessionView': 'chat',
+      'orca:quota:endpointBaseUrl': 'http://localhost:8931'
+    },
+    quotaStripFixture: 'burn',
+    mockOptions: { nativeChat: { enabled: true, chatAgent: 'omp' } },
+    async run(ctx) {
+      const { page } = ctx
+      await page.getByText('why is my deploy failing?').waitFor()
+    }
+  },
+  {
     // A document replacing a lost one rebuilds the stack its shell held.
     id: 'session-stack-restore',
     routes: ['/h/[hostId]/session/[worktreeId]', '/h/[hostId]/tasks'],

@@ -1,3 +1,21 @@
+import { parseQuotaWindowBurn, type QuotaWindowBurn } from './quota-burn-model'
+
+export {
+  computeDrainWake,
+  formatBurnDelta,
+  formatBurnRate,
+  formatBurnSummary,
+  formatLookbackLabel,
+  formatRunwayVerdict,
+  meniscusHeatFor,
+  parseQuotaWindowBurn,
+  type DrainWakeGeometry,
+  type QuotaBurnHeat,
+  type QuotaRunwayTone,
+  type QuotaRunwayVerdict,
+  type QuotaWindowBurn
+} from './quota-burn-model'
+
 export type QuotaLevel = 'ok' | 'warn' | 'danger' | 'locked'
 
 export type QuotaWindowData = {
@@ -7,6 +25,7 @@ export type QuotaWindowData = {
   usedPercent: number
   /** Next reset as epoch ms; null when the server doesn't report one. */
   resetsAt: number | null
+  burn?: QuotaWindowBurn | null
 }
 
 export type QuotaProviderData = {
@@ -205,7 +224,8 @@ export function parseQuotaResponse(payload: unknown): QuotaSnapshot | null {
           shortLabel: stringOf(raw.shortLabel),
           label: stringOf(raw.label),
           usedPercent,
-          resetsAt: finiteNumberOrNull(raw.resetsAt) ?? finiteNumberOrNull(raw.resetsAtMs)
+          resetsAt: finiteNumberOrNull(raw.resetsAt) ?? finiteNumberOrNull(raw.resetsAtMs),
+          burn: parseQuotaWindowBurn(raw.burn)
         })
       }
     }
