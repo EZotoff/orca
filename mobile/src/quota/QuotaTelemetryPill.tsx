@@ -1,3 +1,5 @@
+import Animated from 'react-native-reanimated'
+import { usePillMotion } from './use-quota-motion'
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import { X } from 'lucide-react-native'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -40,6 +42,7 @@ export function QuotaTelemetryPill({
   const scheme = useMobileColorScheme()
   const palette = fuelPalette(scheme)
 
+  const motion = usePillMotion()
   const usableAccounts = (accounts ?? []).filter(
     (account) => account.status === 'ok' && account.windows.length > 0
   )
@@ -52,7 +55,7 @@ export function QuotaTelemetryPill({
   const headerTitle = multiAccount ? (lead.vendor ?? lead.name) : lead.name
 
   return (
-    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+    <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.overlayRoot} pointerEvents="box-none">
         <Pressable
           testID="quota-telemetry-backdrop"
@@ -62,7 +65,11 @@ export function QuotaTelemetryPill({
           accessibilityLabel={t('quotaStrip.closeTelemetry', 'Close quota details')}
         />
         <View style={[styles.cardAnchor, { top: anchorTop }]} pointerEvents="box-none">
-          <View testID="quota-telemetry-pill" style={styles.card} accessibilityRole="summary">
+          <Animated.View
+            testID="quota-telemetry-pill"
+            style={[styles.card, motion.card]}
+            accessibilityRole="summary"
+          >
             <View style={styles.header}>
               <View style={styles.headerIdentity}>
                 <QuotaBadge provider={lead} />
@@ -111,12 +118,13 @@ export function QuotaTelemetryPill({
                       window={window}
                       nowMs={nowMs}
                       palette={palette}
+                      bars={motion.bars}
                     />
                   ))}
                 </View>
               ))}
             </ScrollView>
-          </View>
+          </Animated.View>
         </View>
       </View>
     </Modal>
@@ -124,10 +132,12 @@ export function QuotaTelemetryPill({
 }
 
 function QuotaTelemetryWindowRow({
+  bars,
   window,
   nowMs,
   palette
 }: {
+  bars: ReturnType<typeof usePillMotion>['bars']
   window: QuotaWindowState
   nowMs: number
   palette: FuelPalette
@@ -163,7 +173,7 @@ function QuotaTelemetryWindowRow({
           ) : null}
         </View>
         {sparkPoints.length > 0 ? (
-          <View testID="quota-telemetry-sparkline" style={styles.sparkline}>
+          <Animated.View testID="quota-telemetry-sparkline" style={[styles.sparkline, bars]}>
             {sparkPoints.map((pct, index) => {
               const barHeight = Math.max(1.5, Math.round((pct / 100) * SPARK_HEIGHT * 2) / 2)
               const opacity =
@@ -180,7 +190,7 @@ function QuotaTelemetryWindowRow({
                 />
               )
             })}
-          </View>
+          </Animated.View>
         ) : null}
       </View>
       <View style={styles.verdictRow}>
@@ -354,6 +364,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
     flexShrink: 1
   },
   sparkline: {
+    transformOrigin: 'center bottom',
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 1.5,

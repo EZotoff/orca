@@ -10,6 +10,7 @@ initializeReanimatedModule(ReanimatedModule)
 export default Animated
 export {
   cancelAnimation,
+  withRepeat,
   withSpring,
   withTiming
 } from 'react-native-reanimated/lib/module/animation/index'

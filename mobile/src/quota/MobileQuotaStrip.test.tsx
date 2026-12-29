@@ -3,23 +3,43 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { QuotaFailure, QuotaSnapshot } from './quota-model'
 
-const hookState = vi.hoisted(() => ({
-  current: {
-    snapshot: null as QuotaSnapshot | null,
-    degraded: false,
-    fetchedAtMs: 0,
-    failure: null as QuotaFailure | null
-  }
-}))
+const hookState = vi.hoisted(
+  (): {
+    current: {
+      snapshot: QuotaSnapshot | null
+      degraded: boolean
+      fetchedAtMs: number
+      failure: QuotaFailure | null
+    }
+  } => ({
+    current: {
+      snapshot: null,
+      degraded: false,
+      fetchedAtMs: 0,
+      failure: null
+    }
+  })
+)
 const endpoint = vi.hoisted(() => ({ current: 'https://dash.example:4300' }))
 
 vi.mock('react-native', () => ({
+  AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
   View: 'View',
   Text: 'Text',
   ScrollView: 'ScrollView',
   Pressable: 'Pressable',
   Modal: 'Modal',
   Image: 'Image'
+}))
+vi.mock('../platform/accessibility/use-reduced-motion', () => ({ useReduceMotion: () => false }))
+vi.mock('react-native-reanimated', () => ({
+  default: { View: 'View' },
+  Easing: { bezier: () => (value: number) => value, linear: (value: number) => value },
+  useSharedValue: (initial: number) => ({ get: () => initial, set: () => {} }),
+  useAnimatedStyle: (style: () => object) => style(),
+  withTiming: (value: number) => value,
+  withRepeat: (value: number) => value,
+  cancelAnimation: () => {}
 }))
 vi.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }))
 vi.mock('react-native-svg', () => ({ default: 'Svg', Path: 'Path' }))
@@ -170,8 +190,7 @@ it('keeps idle chambers free of burn overlays and renders wake + thermal meniscu
   expect(coreStyles).toContain('#ffffff')
 })
 
-it('opens the modal telemetry pill on provider tap and closes on re-tap or dismiss', () => {
-  const nowMs = 1_800_000_000_000
+function publishPoll(usedPercent: number, nowMs = 1_800_000_000_000) {
   hookState.current = {
     snapshot: {
       providers: [
@@ -185,7 +204,7 @@ it('opens the modal telemetry pill on provider tap and closes on re-tap or dismi
               id: '5h',
               shortLabel: '5H',
               label: '5-hour',
-              usedPercent: 50,
+              usedPercent,
               resetsAt: nowMs + 3 * 3_600_000,
               burn: {
                 deltaLookbackPct: 12,
@@ -206,6 +225,33 @@ it('opens the modal telemetry pill on provider tap and closes on re-tap or dismi
     fetchedAtMs: nowMs,
     failure: null
   }
+}
+
+it('settles a new usage poll while the telemetry pill remains open', () => {
+  publishPoll(50)
+  renderStrip()
+  const strip = renderer
+  if (!strip) {
+    throw new Error('strip did not render')
+  }
+  act(() => {
+    strip.root.findByProps({ testID: 'quota-provider-agy' }).props.onPress()
+  })
+  const remaining = () =>
+    strip.root
+      .findByProps({ testID: 'quota-telemetry-window-5h' })
+      .findAll((node) => String(node.type) === 'Text')
+      .map((node) => node.children.join(''))
+  expect(remaining()).toContain('50%')
+  publishPoll(62, 1_800_000_060_000)
+  act(() => {
+    strip.update(createElement(MobileQuotaStrip, { topInset: 0 }))
+  })
+  expect(remaining()).toContain('38%')
+})
+
+it('opens the modal telemetry pill on provider tap and closes on re-tap or dismiss', () => {
+  publishPoll(50)
   renderStrip()
   if (!renderer) {
     throw new Error('strip did not render')

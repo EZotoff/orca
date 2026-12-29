@@ -456,6 +456,10 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
       })(),
       fault.promise
     ])
+    const errors = pageLog.filter((line) => line.startsWith('[error]'))
+    if (scenario.quotaStripFixture && errors.length) {
+      throw new Error(errors.join('\n'))
+    }
     const elapsedMs = Date.now() - startedAt
     console.log(`[check-mobile-web-session] PASS ${scenario.id} (${elapsedMs}ms)`)
   } catch (error) {
