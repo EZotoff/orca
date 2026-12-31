@@ -1,6 +1,5 @@
-import { isLoopbackEndpoint } from '../../../src/shared/network/loopback-address'
-import { endpointScheme } from './pairing'
-import type { PairingOffer } from '../../../src/shared/remote-runtime/pairing/mobile-relay-pairing-offer'
+import { isLoopbackEndpoint } from '#shared/network/loopback-address'
+import type { PairingOffer } from '#shared/remote-runtime/pairing/mobile-relay-pairing-offer'
 import type { ConnectOptions, connect } from '../transport/rpc/direct-rpc-connect'
 import { isUnreachableFromPhone } from '../transport/connection/undialable-direct-endpoint'
 import {
@@ -10,6 +9,7 @@ import {
   type PairingCandidateWinner
 } from './pairing-candidate-race'
 import type { PairingCandidateClient } from './mobile-relay-physical-client'
+import { endpointScheme } from './pairing'
 
 /**
  * A Relay offer with nothing to advertise carries the desktop's own loopback listener, which a phone
@@ -49,7 +49,8 @@ export async function racePairingWithLastResort(
   try {
     return await racePairingCandidates(candidates)
   } catch (error) {
-    if (!lastResort || error instanceof PairingCodeRejectedError || isDisposed()) {
+    const refused = error instanceof PairingCodeRejectedError && error.byDesktop
+    if (!lastResort || refused || isDisposed()) {
       throw error
     }
     try {
