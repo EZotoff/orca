@@ -239,7 +239,9 @@ export async function checkQuotaBurn(page, scenario, artifactsDir) {
   const vendor = page.locator('[data-testid="quota-provider-claude"]')
   await vendor.click()
   await pill.waitFor({ state: 'visible' })
-  const box = await vendor.boundingBox()
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  // Upstream pointer handling drops compat mouse events near the header, so dismiss from a clear backdrop spot.
+  await page
+    .locator('[data-testid="quota-telemetry-backdrop"]')
+    .click({ position: { x: 20, y: 400 } })
   await pill.waitFor({ state: 'detached' })
 }
