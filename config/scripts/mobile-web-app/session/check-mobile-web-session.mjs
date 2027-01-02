@@ -1,20 +1,18 @@
 // Opens covered routes in the built phone page (WebKit, mock host) and fails if any route faults,
 // stops painting, hits an unmocked RPC, or crashes on re-render.
 // Only the built page runs React Compiler's output, so source tests cannot see what it breaks.
-import { routeQuotaBurn, checkQuotaBurn } from './mobile-web-quota-burn.mjs'
-import { EventEmitter, once } from 'node:events'
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
-import { extname, join, resolve } from 'node:path'
+import {
+  assertQuotaStripAfterScenario,
+  captureReadyStorageKeys,
+  routeQuotaStripFixtures
+} from './mobile-web-quota-strip-checks.mjs'
+import { servePage } from './serve-mobile-web-page.mjs'
+import { EventEmitter } from 'node:events'
+import { appendFile, mkdir, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { brotliDecompressSync } from 'node:zlib'
 import * as esbuild from 'esbuild'
 import { chromium, webkit } from 'playwright-core'
-import {
-  contentTypeForExtension,
-  MOBILE_WEB_BUNDLE_ENTRYPOINT,
-  mobileWebBundleBrotliPath
-} from '../../build/mobile-web-app/mobile-web-bundle-manifest.mjs'
 import { MOBILE_WEB_PAGE_ROUTES } from '../../build/mobile-web-app/mobile-web-page-routes.mjs'
 import { createNativeVerbAnswers } from './mock-shell-native-verbs.mjs'
 import { appPageFacts } from './mobile-web-app-page-scenarios.mjs'
@@ -96,41 +94,6 @@ async function buildMockHostUrl() {
   return `data:text/javascript;base64,${source}`
 }
 
-async function loadAsset(bundleDir, asset) {
-  // WebKit does not decode the shipped .br copies over plain HTTP.
-  const bytes =
-    asset.brotliByteLength === undefined
-      ? await readFile(join(bundleDir, asset.path))
-      : brotliDecompressSync(await readFile(join(bundleDir, mobileWebBundleBrotliPath(asset.path))))
-  return { bytes, contentType: contentTypeForExtension(extname(asset.path).slice(1)) }
-}
-
-async function servePage(bundleDir) {
-  const manifest = JSON.parse(await readFile(join(bundleDir, 'manifest.json'), 'utf8'))
-  const assets = new Map()
-  for (const asset of [...manifest.assets, ...(manifest.app?.assets ?? [])]) {
-    assets.set(`/${asset.path}`, { asset, pending: null })
-  }
-  const server = createServer(async (request, response) => {
-    const pathname = (request.url ?? '/').split('?')[0]
-    const key = pathname === '/' ? `/${MOBILE_WEB_BUNDLE_ENTRYPOINT}` : pathname
-    const entry = assets.get(key)
-    if (!entry) {
-      response.writeHead(404).end()
-      return
-    }
-    // Two fresh contexts can request the same script before its first read completes.
-    entry.pending ??= loadAsset(bundleDir, entry.asset)
-    const { bytes, contentType } = await entry.pending
-    response.writeHead(200, { 'content-type': contentType }).end(bytes)
-  })
-  await once(server.listen(0, '127.0.0.1'), 'listening')
-  return {
-    server,
-    origin: `http://127.0.0.1:${String(server.address().port)}`
-  }
-}
-
 function createMockSocket() {
   const emitter = new EventEmitter()
   return Object.assign(emitter, {
@@ -154,7 +117,78 @@ async function launchBrowser(browserName, executablePath) {
   throw new Error(`Unsupported --browser value: ${browserName}`)
 }
 
-async function saveFailureArtifacts(artifactsDir, scenarioId, page, pageLog, rpcLog, error) {
+/** Runs in the page: keeps its last touches for a failure's log. */
+function recordTaps() {
+  const taps = []
+  const describe = (element) => {
+    const { left, top, width, height } = element.getBoundingClientRect()
+    return {
+      role: element.getAttribute('role') ?? element.tagName.toLowerCase(),
+      label: (element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 40),
+      box: [left, top, width, height].map(Math.round),
+      checked: element.getAttribute('aria-checked'),
+      disabled: element.getAttribute('aria-disabled') === 'true' || element.disabled === true
+    }
+  }
+  const radios = () => [...document.querySelectorAll('[role="radio"]')].map(describe)
+  const note = (event) => {
+    const { target } = event
+    const control =
+      target instanceof Element &&
+      (target.closest('a, button, input, textarea, [role], [tabindex]') ?? target)
+    taps.push({
+      event,
+      target: control ? describe(control) : null,
+      radios: event.type === 'click' ? radios() : undefined
+    })
+    if (taps.length > 50) {
+      taps.shift()
+    }
+  }
+  for (const type of ['pointerdown', 'pointerup', 'click']) {
+    window.addEventListener(type, note, { capture: true, passive: true })
+  }
+  globalThis.__orcaReadTaps = () => ({
+    taps: taps.map(({ event, ...tap }) => ({
+      at: performance.timeOrigin + event.timeStamp,
+      type: event.type,
+      x: event.clientX,
+      y: event.clientY,
+      // Read only now: the page's own tap guard runs after this listener.
+      defaultPrevented: event.defaultPrevented,
+      ...tap
+    })),
+    radios: radios()
+  })
+}
+
+async function readTapLog(page, startedAt) {
+  const read = await Promise.race([
+    page.evaluate(() => globalThis.__orcaReadTaps?.()).catch(() => undefined),
+    // A stuck page never answers.
+    new Promise((resolve) => setTimeout(resolve, 5_000))
+  ])
+  if (!read) {
+    return ['unavailable']
+  }
+  const show = ({ role, label, box, checked, disabled }) =>
+    `${role} "${label}" box=${box.join(',')} checked=${checked} disabled=${disabled}`
+  return [
+    ...read.taps.flatMap(({ at, type, x, y, defaultPrevented, target, radios = [] }) => [
+      `+${Math.round(at - startedAt)}ms ${type} ${Math.round(x)},${Math.round(y)} defaultPrevented=${defaultPrevented} on ${target ? show(target) : 'no element'}`,
+      ...radios.map((radio) => `    at click: ${show(radio)}`)
+    ]),
+    ...read.radios.map((radio) => `at failure: ${show(radio)}`)
+  ]
+}
+
+async function saveFailureArtifacts(
+  artifactsDir,
+  scenarioId,
+  page,
+  { pageLog, rpcLog, tapLog },
+  error
+) {
   if (!artifactsDir) {
     return
   }
@@ -165,6 +199,9 @@ async function saveFailureArtifacts(artifactsDir, scenarioId, page, pageLog, rpc
     '',
     '--- RPC log ---',
     ...rpcLog,
+    '',
+    '--- Taps (box = left,top,width,height) ---',
+    ...tapLog,
     '',
     '--- Console log ---',
     ...pageLog
@@ -220,29 +257,10 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
     (url) => url.origin !== origin,
     (route) => route.abort()
   )
-  if (scenario.quotaStripFixture === true) {
-    // Answer the page strip's own quota fetch with the captured fixture body; CORS headers admit the cross-origin page.
-    const quotaFixture = JSON.parse(
-      await readFile(
-        join(projectDir, 'config/scripts/mobile-web-app/session/quota-strip-fixture.json'),
-        'utf8'
-      )
-    )
-    await page.route('**/api/quotas', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        headers: { 'access-control-allow-origin': '*' },
-        body: JSON.stringify(quotaFixture)
-      })
-    )
-  } else if (scenario.quotaStripFixture === 'burn') {
-    await routeQuotaBurn(page)
-  }
+  await routeQuotaStripFixtures(page, scenario)
 
   const pageLog = []
   const rpcLog = []
-  let readyStorageKeys = null
   page.on('console', (message) => pageLog.push(`[${message.type()}] ${message.text()}`))
   const fault = Promise.withResolvers()
   page.on('pageerror', (error) => fault.reject(error))
@@ -296,10 +314,13 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
     )
   }
 
+  let startedAt = Date.now()
+  const logRpc = (line) => rpcLog.push(`+${Date.now() - startedAt}ms ${line}`)
+
   function answer(frame, hostId) {
     let seq = 0
     touch()
-    rpcLog.push(`-> ${frame.type} ${frame.method}`)
+    logRpc(`-> ${frame.type} ${frame.method}`)
     if (frame.type === 'request' && frame.method.startsWith('native.')) {
       const nativeResult = answerNativeVerb(frame)
       if (nativeResult !== undefined) {
@@ -320,7 +341,7 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
       frame,
       (response) => {
         if (!response.ok && response.error?.code === 'method_not_found') {
-          rpcLog.push(`<- method_not_found ${frame.method}`)
+          logRpc(`<- method_not_found ${frame.method}`)
           if (!allowedUnknown.has(frame.method)) {
             fault.reject(
               new Error(
@@ -369,7 +390,7 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
     const { hostId, frame: body } = readComputerFrame(json) ?? { frame: json }
     const frame = JSON.parse(body)
     if (frame.type === 'ready') {
-      readyStorageKeys = frame.storageKeys ?? null
+      captureReadyStorageKeys(frame.storageKeys ?? null)
       return post(hostId ? computerInit : init, hostId)
     }
     if (frame.type === 'request' || frame.type === 'subscribe') {
@@ -380,6 +401,7 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
       calls.emit(`notify.${frame.name}`, frame)
     }
   })
+  await page.addInitScript(recordTaps)
   await page.addInitScript((domTerminal) => {
     if (domTerminal) {
       globalThis.__orcaTerminalWebgl = false
@@ -395,7 +417,7 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
       fault.reject(new Error(`scenario "${scenario.id}" timed out after ${SCENARIO_TIMEOUT_MS}ms`)),
     SCENARIO_TIMEOUT_MS
   )
-  const startedAt = Date.now()
+  startedAt = Date.now()
   try {
     await Promise.race([
       (async () => {
@@ -414,53 +436,7 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
           }
         })
         await settle()
-        if (scenario.quotaStripFixture === true) {
-          if (
-            readyStorageKeys === null ||
-            !readyStorageKeys.includes('orca:quota:endpointBaseUrl')
-          ) {
-            throw new Error(
-              `the page ready frame did not declare orca:quota:endpointBaseUrl (declared: ${JSON.stringify(readyStorageKeys)})`
-            )
-          }
-          // The regression unmounted the strip ~174ms after its first publish, so the persistence
-          // window below is time under test, not a settle delay.
-          const strip = page.locator('[data-testid="quota-strip"]')
-          await strip.waitFor({ state: 'visible', timeout: 15_000 })
-          const idleBox = await strip.boundingBox()
-          if (!idleBox || idleBox.height !== 20) {
-            throw new Error(`expected idle quota strip height 20px, got ${idleBox?.height}`)
-          }
-          const idleWakes = await page.locator('[data-testid="quota-drain-wake"]').count()
-          const idleThermal = await page.locator('[data-testid^="quota-meniscus-"]').count()
-          if (idleWakes !== 0 || idleThermal !== 0) {
-            throw new Error(
-              `idle fixture rendered unexpected burn overlays (wakes=${idleWakes}, thermal=${idleThermal})`
-            )
-          }
-          if (artifactsDir) {
-            await page
-              .screenshot({
-                path: join(artifactsDir, `${scenario.id}-quota-strip.png`),
-                timeout: 5_000
-              })
-              .catch(() => undefined)
-          }
-          await page.waitForTimeout(11_000)
-          if (!(await strip.isVisible())) {
-            throw new Error('the quota strip unmounted after the session settled')
-          }
-          if (artifactsDir) {
-            await page
-              .screenshot({
-                path: join(artifactsDir, `${scenario.id}-quota-strip-after-11s.png`),
-                timeout: 5_000
-              })
-              .catch(() => undefined)
-          }
-        } else if (scenario.quotaStripFixture === 'burn') {
-          await checkQuotaBurn(page, scenario, artifactsDir)
-        }
+        await assertQuotaStripAfterScenario({ page, scenario, artifactsDir })
       })(),
       fault.promise
     ])
@@ -471,13 +447,19 @@ async function runScenario({ scenario, browser, origin, mockHost, artifactsDir }
     const elapsedMs = Date.now() - startedAt
     console.log(`[check-mobile-web-session] PASS ${scenario.id} (${elapsedMs}ms)`)
   } catch (error) {
-    await saveFailureArtifacts(artifactsDir, scenario.id, page, pageLog, rpcLog, error).catch(
-      () => undefined
-    )
+    const tapLog = await readTapLog(page, startedAt)
+    await saveFailureArtifacts(
+      artifactsDir,
+      scenario.id,
+      page,
+      { pageLog, rpcLog, tapLog },
+      error
+    ).catch(() => undefined)
     console.error(`[check-mobile-web-session] FAIL ${scenario.id}: ${error.message}`)
     if (rpcLog.length > 0) {
       console.error(`  RPCs: ${rpcLog.slice(-20).join(', ')}`)
     }
+    console.error(`  Taps:\n    ${tapLog.join('\n    ')}`)
     if (pageLog.length > 0) {
       console.error(pageLog.join('\n'))
     }

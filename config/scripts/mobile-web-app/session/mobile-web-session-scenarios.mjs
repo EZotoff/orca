@@ -5,6 +5,8 @@ import {
 } from '../../build/mobile-web-app/mobile-web-page-routes.mjs'
 import { APP_PAGE_SCENARIOS } from './mobile-web-app-page-scenarios.mjs'
 import { GROUP_ROOM_SCENARIOS } from './mobile-web-group-room-scenarios.mjs'
+import { QUOTA_SESSION_SCENARIOS } from './mobile-web-quota-session-scenarios.mjs'
+import { MOBILE_WEB_SESSION_WAIVERS } from './mobile-web-session-waivers.mjs'
 import { outageReasonScenario } from './mobile-web-session-outage-scenario.mjs'
 
 const DEFAULT_WORKTREE_ID = 'repo-1::/tmp/orca-mobile-repro/orca/worktrees/manta-1'
@@ -14,18 +16,6 @@ const SECOND_WORKTREE_ID = 'repo-1::/tmp/orca-mobile-repro/orca/worktrees/narwha
 const encodedDefaultWorktree = encodeURIComponent(DEFAULT_WORKTREE_ID)
 const encodedSecondWorktree = encodeURIComponent(SECOND_WORKTREE_ID)
 const encodedForkedWorktree = encodeURIComponent(FORKED_WORKTREE_ID)
-
-/** Routes without a dev mock handler in mobile/scripts/mock-server-* yet. */
-export const MOBILE_WEB_SESSION_WAIVERS = new Map([
-  ['/h/[hostId]/automations', 'No dev mock RPC handler for automations yet'],
-  ['/h/[hostId]/mcp', 'No dev mock RPC handler for MCP servers yet'],
-  ['/h/[hostId]/review/[worktreeId]', 'No dev mock RPC handler for PR/MR review yet'],
-  ['/h/[hostId]/shared/[environmentId]', 'No dev mock RPC handler for shared agents yet'],
-  [
-    '/h/[hostId]/shared/[environmentId]/[sessionId]',
-    'No dev mock RPC handler for shared agent chats yet'
-  ]
-])
 
 /** Quoting a reply, whole or in part, must never lose what is already typed. */
 async function quoteIntoDraft({ page, post, settle }, reply) {
@@ -40,35 +30,63 @@ async function quoteIntoDraft({ page, post, settle }, reply) {
       throw new Error(`Draft holds ${JSON.stringify(held)}, not ${JSON.stringify(text)}`)
     }
   }
-  const openSheet = async (text) => {
-    await visible(page.getByText(text)).click({ delay: 800 })
+  const select = (drawn, words) =>
+    drawn.evaluate((node, wanted) => {
+      const text = node.firstChild
+      const start = text.data.indexOf(wanted)
+      getSelection().setBaseAndExtent(text, start, text, start + wanted.length)
+    }, words)
+  const bar = visible(page.getByTestId('selection-quote-tab'))
+  const openReplySheet = async () => {
+    await select(visible(page.getByText(reply)), 'OOMKilled')
+    await bar.getByRole('button', { name: 'More actions' }).click()
     await button('Select text').waitFor()
     await settle()
   }
   const selectWords = async (words) => {
-    await openSheet(reply)
+    await openReplySheet()
     await button('Select text').click()
     await visible(page.getByRole('button', { name: 'Quote', disabled: true })).waitFor()
     await settle()
     // The Select text page is the last drawn copy of the reply.
-    await page
-      .getByText(reply)
-      .last()
-      .evaluate((node, wanted) => {
-        const text = node.firstChild
-        const start = text.data.indexOf(wanted)
-        getSelection().setBaseAndExtent(text, start, text, start + wanted.length)
-      }, words)
+    await select(page.getByText(reply).last(), words)
     await visible(page.getByRole('button', { name: 'Quote', disabled: false })).waitFor()
+    // The app can ignore a tap for a moment after the page slides in; 600 ms is still too soon.
+    await page.waitForTimeout(1500)
   }
 
-  const bothQuoted = `typed first\n\n> ${reply}\n\n> 请调高内存上限\n\n`
+  const inChat = 'typed first\n\n> OOMKilled\n\n'
+  const bothQuoted = `${inChat}> ${reply}\n\n> 请调高内存上限\n\n`
   await field.click()
   await field.pressSequentially('typed first')
-  await openSheet(reply)
+  // A held reply leaves its words to the selection, and the bar it raises must not move them.
+  const drawn = visible(page.getByText(reply))
+  await drawn.click({ delay: 800 })
+  await settle()
+  if (await button('Select text').count()) {
+    throw new Error('Holding a reply opened its sheet instead of selecting its words')
+  }
+  // A mouse hold selects nothing, so check that a finger's could.
+  const selectable = await drawn.evaluate((node) => getComputedStyle(node).webkitUserSelect)
+  if (selectable !== 'text') {
+    throw new Error(`A finger cannot select the reply's words: user-select is ${selectable}`)
+  }
+  const before = await drawn.boundingBox()
+  await select(drawn, 'OOMKilled')
+  await bar.waitFor()
+  await settle()
+  const after = await drawn.boundingBox()
+  if (!before || !after || Math.abs(before.y - after.y) > 1) {
+    throw new Error(`The selection bar moved the reply from ${before?.y} to ${after?.y}`)
+  }
+  await bar.getByRole('button', { name: 'Quote' }).click()
+  await bar.waitFor({ state: 'detached' })
+  await draftHolds(inChat)
+
+  await openReplySheet()
   await button('Quote').click()
   await button('Select text').waitFor({ state: 'detached' })
-  await draftHolds(`typed first\n\n> ${reply}\n\n`)
+  await draftHolds(`${inChat}> ${reply}\n\n`)
 
   await selectWords('请调高内存上限')
   await button('Quote').click()
@@ -84,7 +102,9 @@ async function quoteIntoDraft({ page, post, settle }, reply) {
   await button('Select text').waitFor({ state: 'detached' })
   await draftHolds(bothQuoted)
 
-  await openSheet('why is my deploy failing?')
+  await visible(page.getByText('why is my deploy failing?')).click({ delay: 800 })
+  await button('Select text').waitFor()
+  await settle()
   if (await button('Quote').count()) {
     throw new Error('Your own message offers Quote')
   }
@@ -205,24 +225,7 @@ export const MOBILE_WEB_SESSION_SCENARIOS = [
     }
   },
   outageReasonScenario(encodedDefaultWorktree),
-  {
-    id: 'session-quota-burn',
-    routes: ['/h/[hostId]/session/[worktreeId]'],
-    initialRoute: {
-      pathname: `/h/mock-host/session/${encodedDefaultWorktree}`,
-      params: { name: 'manta-1' }
-    },
-    initialStorage: {
-      'orca:defaultSessionView': 'chat',
-      'orca:quota:endpointBaseUrl': 'http://localhost:8931'
-    },
-    quotaStripFixture: 'burn',
-    mockOptions: { nativeChat: { enabled: true, chatAgent: 'omp' } },
-    async run(ctx) {
-      const { page } = ctx
-      await page.getByText('why is my deploy failing?').waitFor()
-    }
-  },
+  ...QUOTA_SESSION_SCENARIOS,
   {
     // A document replacing a lost one rebuilds the stack its shell held.
     id: 'session-stack-restore',
